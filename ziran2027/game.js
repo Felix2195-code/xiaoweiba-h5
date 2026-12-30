@@ -104,13 +104,6 @@
     txt(label, x + w2 / 2, y + h2 / 2 - 8, 12, on ? '#ffd27a' : '#9fb2e6', on);
     hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
   }
-  function say(key) { // breeze 真声音效（离线 MP3）
-    try {
-      var a = new Audio('voice/' + key + '.mp3');
-      a.volume = 0.92;
-      var p3 = a.play(); if (p3 && p3.catch) p3.catch(function () {});
-    } catch (e) {}
-  }
   function addFloat(t, x, y, c, size) {
     floaters.push({ t: t, x: x, y: y, vy: -46, life: 1.0, maxLife: 1.0, c: c || '#ffd27a', size: size || 16 });
     if (floaters.length > 20) floaters.shift();
@@ -326,7 +319,7 @@
       var amt = Math.floor(st.cash * b[1]);
       var can = amt >= s2.price;
       button(x + 16 + j * (bw3 + 6), cy, bw3, bh, b[0], can ? Math.floor(amt / s2.price) + ' 股' : '现金不足',
-        can ? (function (frac) { return function () { if (frac === 1.0) say('zuoha'); buyStock(i, frac); }; })(b[1]) : null, { hot: j === 2 && can, disabled: !can });
+        can ? (function (frac) { return function () { buyStock(i, frac); }; })(b[1]) : null, { hot: j === 2 && can, disabled: !can });
     });
     cy += bh + 10;
     // 加仓（持仓时）：追买与当前持仓同等金额
@@ -404,8 +397,8 @@
       s2.price = Math.max(0.5, s2.price * (1 + r));
       s2.r = s2.price / s2.prev - 1;
       s2.bias = 0;
-      if (s2.r >= 0.09) { toast = { t: s2.name + ' ' + D.memes.limitUp[Math.floor(Math.random() * D.memes.limitUp.length)] }; say('limit_up'); }
-      else if (s2.r <= -0.09) { toast = { t: s2.name + ' ' + D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] }; say('limit_down'); }
+      if (s2.r >= 0.09) { toast = { t: s2.name + ' ' + D.memes.limitUp[Math.floor(Math.random() * D.memes.limitUp.length)] }; SFX.limitUp(); }
+      else if (s2.r <= -0.09) { toast = { t: s2.name + ' ' + D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] }; SFX.limitDown(); }
     });
     if (Math.random() < 0.45 && st.events.length) {
       var n = st.events.shift();
@@ -426,9 +419,9 @@
   var endType = null;
   function endGame(type) {
     endType = type; scene = 'end';
-    if (type === 'win') say('win');
-    else if (type === 'broke') say('broke');
-    else if (type === 'yearend') SFX.fail();
+    if (type === 'win') SFX.win();
+    else if (type === 'broke') SFX.fail();
+    else SFX.fail();
   }
   function drawEnd() {
     var a = assets();
