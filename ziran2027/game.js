@@ -1,6 +1,5 @@
-// game.js —— 《小尾巴 · 2027 游资暴富模拟器》引擎 v1（Canvas 竖屏，纯端内，无外部请求）
-// 玩法：元旦立 flag → 40 个交易日 → 谐音股海当游资（点股票弹窗交易：1成/半仓/梭哈/清仓）
-// 合规：无自由文本输入、无外网请求、无真实证券名称（纯虚构谐音）、结局含"纯属虚构"声明。
+// game.js —— 《小尾巴 · 2027 游资暴富模拟器》引擎 v2（Canvas 竖屏，纯端内，无外部请求）
+// v2 新增：7 板块筛选 chips / 行情-持仓双 tab / 持仓面板（成本价+盈亏）/ 加仓按钮 / WebAudio 合成音效 / 12 只谐音股
 (function () {
   'use strict';
 
@@ -10,9 +9,44 @@
   var scene = 'title'; // title | main | end
   var st = null;
   var hit = [];
-  var modal = null;    // 交易弹窗（股票下标）
+  var modal = null;
   var toast = null;
   var dragY = null;
+  var floaters = [];
+  var lastTs = 0;
+
+  // ── 音效（WebAudio 合成，零音频文件；不支持的环境静默降级） ──
+  var AC = null;
+  function ac() {
+    try {
+      if (!window.AudioContext && !window.webkitAudioContext) return null;
+      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      return AC;
+    } catch (e) { return null; }
+  }
+  function beep(freq, dur, type, gain, when) {
+    var a = ac(); if (!a) return;
+    try {
+      var t0 = a.currentTime + (when || 0);
+      var o = a.createOscillator(), g = a.createGain();
+      o.type = type || 'square'; o.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.12, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g); g.connect(a.destination);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    } catch (e) { /* 静默 */ }
+  }
+  var SFX = {
+    tap: function () { beep(660, 0.05, 'square', 0.08); },
+    coin: function () { beep(880, 0.07, 'square', 0.10); beep(1320, 0.09, 'square', 0.08, 0.07); },
+    sell: function () { beep(520, 0.08, 'square', 0.10); beep(390, 0.10, 'square', 0.08, 0.08); },
+    win: function () { [523, 659, 784, 1046].forEach(function (f, i) { beep(f, 0.14, 'triangle', 0.16, i * 0.09); }); },
+    fail: function () { beep(220, 0.22, 'sawtooth', 0.12); beep(165, 0.28, 'sawtooth', 0.10, 0.14); },
+    limitUp: function () { [440, 554, 659, 880].forEach(function (f, i) { beep(f, 0.10, 'square', 0.12, i * 0.07); }); },
+    limitDown: function () { [330, 262, 196].forEach(function (f, i) { beep(f, 0.14, 'sawtooth', 0.10, i * 0.10); }); },
+    tick: function () { beep(1200, 0.025, 'square', 0.04); },
+  };
 
   // ── 工具 ────────────────────────────────────────────────
   function fmt(n) {
@@ -56,11 +90,29 @@
   function button(x, y, w2, h2, label, sub, cb, opts) {
     opts = opts || {};
     ctx.fillStyle = opts.disabled ? 'rgba(70,80,110,0.5)' : (opts.hot ? 'rgba(90,130,255,0.30)' : 'rgba(40,56,105,0.85)');
-    rr(x, y, w2, h2, 12); ctx.fill();
+    rr(x, y, w2, h2, 10); ctx.fill();
     ctx.strokeStyle = opts.disabled ? 'rgba(120,130,160,0.3)' : 'rgba(140,170,255,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
-    txt(label, x + w2 / 2, y + (sub ? h2 * 0.20 : h2 * 0.32), 18, opts.disabled ? '#8b93b5' : '#eef3ff', true);
-    if (sub) txt(sub, x + w2 / 2, y + h2 * 0.55, 11.5, '#93a4d6', false);
+    txt(label, x + w2 / 2, y + (sub ? h2 * 0.16 : h2 * 0.30), 15.5, opts.disabled ? '#8b93b5' : '#eef3ff', true);
+    if (sub) txt(sub, x + w2 / 2, y + h2 * 0.55, 10.5, '#93a4d6', false, w2 - 10);
     if (!opts.disabled && !opts.noHit) hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
+  }
+  function chip(x, y, w2, h2, label, on, cb) {
+    ctx.fillStyle = on ? 'rgba(255,210,122,0.22)' : 'rgba(30,44,88,0.9)';
+    rr(x, y, w2, h2, h2 / 2); ctx.fill();
+    ctx.strokeStyle = on ? 'rgba(255,210,122,0.7)' : 'rgba(110,130,190,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    txt(label, x + w2 / 2, y + h2 / 2 - 8, 12, on ? '#ffd27a' : '#9fb2e6', on);
+    hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
+  }
+  function say(key) { // breeze 真声音效（离线 MP3）
+    try {
+      var a = new Audio('voice/' + key + '.mp3');
+      a.volume = 0.92;
+      var p3 = a.play(); if (p3 && p3.catch) p3.catch(function () {});
+    } catch (e) {}
+  }
+  function addFloat(t, x, y, c, size) {
+    floaters.push({ t: t, x: x, y: y, vy: -46, life: 1.0, maxLife: 1.0, c: c || '#ffd27a', size: size || 16 });
+    if (floaters.length > 20) floaters.shift();
   }
 
   // ── 状态 ────────────────────────────────────────────────
@@ -69,12 +121,12 @@
     return {
       wish: wish, target: wish.target,
       cash: D.startCash, day: 1,
-      stocks: D.stocks.map(function (s2) { return { name: s2.name, nick: s2.nick, vol: s2.vol, price: s2.p0, prev: s2.p0, bias: 0, r: 0 }; }),
+      sector: '全部', tab: 'market', scroll: 0,
+      stocks: D.stocks.map(function (s2) { return { name: s2.name, nick: s2.nick, sector: s2.sector, tag: s2.tag, vol: s2.vol, price: s2.p0, prev: s2.p0, bias: 0, r: 0 }; }),
       pos: D.stocks.map(function () { return { sh: 0, cost: 0 }; }),
       newsText: '【小尾巴财经台】2027 年第一个交易日，祝你旗开得胜喵～',
       events: shuffle(D.newsPool.slice()),
-      moves: [], // 当日涨跌幅（渲染用）
-      streakUp: 0,
+      failStreak: 0,
     };
   }
   function assets() {
@@ -91,70 +143,157 @@
   // ── 布局 ────────────────────────────────────────────────
   var L = {};
   function layout() {
-    var topH = 128, newsH = 64, rowH = 56;
     L = {
-      topH: topH, newsH: newsH, rowH: rowH,
-      listY: topH + newsH + 8,
-      listH: H - topH - newsH - 8 - 128,
-      pad: 12, btnH: 88,
+      topH: 122, newsH: 62,
+      chipY: 0, chipH: 30,
+      tabY: 0, tabH: 34,
+      pad: 12, rowH: 50, btnH: 84,
     };
+    L.chipY = L.topH + L.newsH + 6;
+    L.tabY = L.chipY + L.chipH + 6;
+    L.listY = L.tabY + L.tabH + 6;
+    L.listH = H - L.listY - L.btnH - 34;
   }
 
-  // ── 顶部面板 ────────────────────────────────────────────
+  // ── 顶部 ────────────────────────────────────────────────
   function drawTop() {
     var p = L.pad, y = 6, w2 = W - p * 2;
     panel(p, y, w2, L.topH - 12);
     var a = assets();
-    txt('🗓 2027 · 第 ' + st.day + '/' + D.maxDay + ' 交易日', p + 12, y + 10, 13.5, '#ffd27a', true);
-    txt('愿望：' + st.wish.t + '（' + fmt(st.target) + '）', W - p - 12, y + 12, 12, '#93a4d6', false, w2 * 0.5);
-    txt('总资产', p + 12, y + 34, 11, '#7f90c0');
-    txt(fmt(a), p + 12, y + 48, 22, a >= st.target ? '#3ddc84' : '#eef3ff', true);
+    txt('🗓 2027 · 第 ' + st.day + '/' + D.maxDay + ' 交易日', p + 12, y + 8, 13.5, '#ffd27a', true);
+    txt('愿望：' + st.wish.t, W - p - 12, y + 10, 12, '#93a4d6', false, w2 * 0.42);
+    txt('总资产', p + 12, y + 32, 11, '#7f90c0');
+    txt(fmt(a), p + 100, y + 30, 20, a >= st.target ? '#3ddc84' : '#eef3ff', true);
     var pct = Math.max(0.01, Math.min(1, a / st.target));
-    var byy = y + 84, bw = w2 - 24;
-    ctx.fillStyle = 'rgba(16,24,52,0.9)'; rr(p + 12, byy, bw, 14, 7); ctx.fill();
+    var byy = y + 78, bw = w2 - 24;
+    ctx.fillStyle = 'rgba(16,24,52,0.9)'; rr(p + 12, byy, bw, 13, 6.5); ctx.fill();
     var g = ctx.createLinearGradient(p + 12, 0, p + 12 + bw * pct, 0);
     g.addColorStop(0, '#e8b23a'); g.addColorStop(1, '#ff7a45');
-    if (pct > 0.02) { ctx.fillStyle = g; rr(p + 12, byy, Math.max(8, bw * pct), 14, 7); ctx.fill(); }
-    txt('目标进度 ' + Math.round(pct * 100) + '% · 现金 ' + fmt(st.cash) + ' · 持仓市值 ' + fmt(posValue()), p + 14, byy + 2, 11, '#c6d2ff');
+    if (pct > 0.02) { ctx.fillStyle = g; rr(p + 12, byy, Math.max(8, bw * pct), 13, 6.5); ctx.fill(); }
+    txt('目标 ' + Math.round(pct * 100) + '% · 现金 ' + fmt(st.cash) + ' · 持仓 ' + fmt(posValue()), p + 14, byy + 1.5, 10.5, '#c6d2ff');
   }
 
-  // ── 新闻条 ──────────────────────────────────────────────
+  // ── 新闻 ────────────────────────────────────────────────
   function drawNews() {
-    var p = L.pad, y = L.topH + 4, w2 = W - p * 2;
+    var p = L.pad, y = L.topH + 2, w2 = W - p * 2;
     panel(p, y, w2, L.newsH - 8, 'rgba(30,44,88,0.6)');
-    var rows = wrap(st.newsText, 12.5, w2 - 24);
-    rows.slice(0, 3).forEach(function (ln, i) { txt(ln, p + 12, y + 8 + i * 17, 12.5, '#9fc0ff'); });
+    var rows = wrap(st.newsText, 12, w2 - 24);
+    rows.slice(0, 3).forEach(function (ln, i) { txt(ln, p + 12, y + 6 + i * 16, 12, '#9fc0ff'); });
   }
 
-  // ── 行情列表 ────────────────────────────────────────────
+  // ── 板块筛选 chips ──────────────────────────────────────
+  function drawChips() {
+    var cats = ['全部'].concat(D.sectors);
+    var p = L.pad, y = L.chipY;
+    var per = 4, cw = Math.floor((W - p * 2 - 18) / 4);
+    cats.forEach(function (c, i) {
+      var row = Math.floor(i / 4), col = i % 4;
+      chip(p + col * (cw + 6), y + row * (L.chipH + 4), cw, L.chipH, c, st.sector === c, (function (name) { return function () { st.sector = name; st.scroll = 0; SFX.tap(); }; })(c));
+    });
+  }
+
+  // ── 行情 / 持仓 tab ─────────────────────────────────────
+  function drawTabs() {
+    var p = L.pad, y = L.tabY;
+    var tw = Math.floor((W - p * 2 - 8) / 2);
+    ['market', 'hold'].forEach(function (t2, i) {
+      var on = st.tab === t2;
+      var label = t2 === 'market' ? '📋 行情（12 只）' : '💼 持仓（' + heldCount() + ' 只）';
+      ctx.fillStyle = on ? 'rgba(255,210,122,0.18)' : 'rgba(30,44,88,0.9)';
+      rr(p + i * (tw + 8), y, tw, L.tabH, 10); ctx.fill();
+      ctx.strokeStyle = on ? 'rgba(255,210,122,0.6)' : 'rgba(110,130,190,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+      txt(label, p + i * (tw + 8) + tw / 2, y + 8, 13, on ? '#ffd27a' : '#9fb2e6', on);
+      hit.push({ x: p + i * (tw + 8), y: y, w: tw, h: L.tabH, cb: function () { st.tab = t2; st.scroll = 0; SFX.tap(); } });
+    });
+  }
+  function heldCount() {
+    var n = 0;
+    for (var i = 0; i < st.pos.length; i++) if (st.pos[i].sh > 0) n++;
+    return n;
+  }
+
+  // ── 行情列表（板块过滤 + 滚动） ─────────────────────────
+  function filteredIdx() {
+    var out = [];
+    for (var i = 0; i < st.stocks.length; i++) {
+      if (st.sector === '全部' || st.stocks[i].sector === st.sector) out.push(i);
+    }
+    return out;
+  }
   function drawMarket() {
     var p = L.pad, x = p, y = L.listY, w2 = W - p * 2;
-    for (var i = 0; i < st.stocks.length; i++) {
-      var s2 = st.stocks[i], py = y + i * L.rowH;
-      if (py > y + L.listH) break;
-      panel(x, py, w2, L.rowH - 6, 'rgba(24,34,66,0.72)');
+    var idxs = filteredIdx();
+    ctx.save();
+    rr(x, y, w2, L.listH, 10); ctx.clip();
+    var totalH = idxs.length * L.rowH;
+    var innerH = L.listH - 8;
+    var off = Math.max(0, Math.min(st.scroll, Math.max(0, totalH - innerH)));
+    idxs.forEach(function (i, k) {
+      var s2 = st.stocks[i], py = y + 4 + k * L.rowH - off;
+      if (py + L.rowH < y || py > y + L.listH) return;
+      panel(x + 2, py, w2 - 4, L.rowH - 6, 'rgba(24,34,66,0.72)');
       var up = s2.r >= 0;
-      txt(s2.name, x + 14, py + 8, 16, '#eef3ff', true);
-      txt(s2.nick + (st.pos[i].sh > 0 ? ' · 持有 ' + st.pos[i].sh + ' 股' : ''), x + 14, py + 30, 11, '#7f90c0');
-      txt(fmtP(s2.price), x + w2 * 0.52, py + 12, 15, '#c6d2ff', true);
-      txt(pctStr(s2.r), x + w2 * 0.52, py + 32, 13, up ? '#ff5a5a' : '#3ddc84', true);
+      txt(s2.name, x + 12, py + 6, 15, '#eef3ff', true);
+      txt(s2.sector + ' · ' + s2.nick + (st.pos[i].sh > 0 ? ' · 持 ' + st.pos[i].sh + ' 股' : ''), x + 12, py + 28, 10.5, '#7f90c0', false, w2 * 0.52);
+      txt(fmtP(s2.price), x + w2 * 0.55, py + 8, 14, '#c6d2ff', true);
+      txt(pctStr(s2.r), x + w2 * 0.55, py + 30, 12.5, up ? '#ff5a5a' : '#3ddc84', true);
       ctx.fillStyle = up ? 'rgba(255,90,90,0.16)' : 'rgba(61,220,132,0.16)';
-      rr(x + w2 - 84, py + 12, 70, 30, 8); ctx.fill();
-      txt(up ? '▲ ' + pctStr(s2.r) : '▼ ' + pctStr(s2.r), x + w2 - 49, py + 20, 12.5, up ? '#ff5a5a' : '#3ddc84', true);
-      hit.push({ x: x, y: py, w: w2, h: L.rowH - 6, cb: (function (idx) { return function () { modal = idx; }; })(i) });
+      rr(x + w2 - 82, py + 10, 68, 28, 8); ctx.fill();
+      txt(up ? '▲ ' + pctStr(s2.r) : '▼ ' + pctStr(s2.r), x + w2 - 48, py + 17, 12, up ? '#ff5a5a' : '#3ddc84', true);
+      hit.push({ x: x + 2, y: py, w: w2 - 4, h: L.rowH - 6, cb: (function (idx) { return function () { modal = idx; SFX.tap(); }; })(i) });
+    });
+    if (totalH > innerH) {
+      txt('↑ 上下拖动查看全部 ' + idxs.length + ' 只 ↑', x + w2 / 2, y + L.listH - 18, 10.5, '#5f6c96');
+      hit.push({ x: x, y: y, w: w2, h: L.listH, scroll: true });
     }
-    var pv = posValue();
-    txt('持仓 ' + fmt(pv) + ' · 现金 ' + fmt(st.cash), p + 12, y + st.stocks.length * L.rowH + 4, 11.5, '#7f90c0');
+    ctx.restore();
+  }
+
+  // ── 持仓面板（成本价/盈亏） ─────────────────────────────
+  function drawHold() {
+    var p = L.pad, x = p, y = L.listY, w2 = W - p * 2;
+    var holds = [];
+    for (var i = 0; i < st.stocks.length; i++) if (st.pos[i].sh > 0) holds.push(i);
+    ctx.save();
+    rr(x, y, w2, L.listH, 10); ctx.clip();
+    if (!holds.length) {
+      txt('暂无持仓', W / 2, y + 30, 15, '#5f6c96');
+      txt('去「行情」点一只股票，梭哈就完事了喵', W / 2, y + 58, 12.5, '#7f90c0');
+      ctx.restore(); return;
+    }
+    var totalPL = 0;
+    holds.forEach(function (i, k) {
+      var s2 = st.stocks[i], po = st.pos[i], py = y + 4 + k * (L.rowH + 6) - st.scroll;
+      if (py + L.rowH < y || py > y + L.listH) return;
+      var val = po.sh * s2.price, pl = val - po.cost, plPct = po.cost > 0 ? pl / po.cost : 0;
+      totalPL += pl;
+      var up = pl >= 0;
+      panel(x + 2, py, w2 - 4, L.rowH, 'rgba(24,34,66,0.72)');
+      txt(s2.name, x + 12, py + 5, 14.5, '#eef3ff', true);
+      txt(po.sh + ' 股 · 成本 ' + (po.cost / po.sh).toFixed(2), x + 12, py + 27, 10.5, '#7f90c0');
+      txt('市值 ' + fmt(val), x + w2 * 0.46, py + 5, 12, '#c6d2ff', true);
+      txt((up ? '+' : '') + fmt(pl) + '（' + pctStr(plPct) + '）', x + w2 * 0.46, py + 27, 12, up ? '#ff5a5a' : '#3ddc84', true);
+      hit.push({ x: x + 2, y: py, w: w2 - 4, h: L.rowH, cb: (function (idx) { return function () { modal = idx; SFX.tap(); }; })(i) });
+    });
+    var rowsH = holds.length * (L.rowH + 6);
+    if (rowsH > L.listH) {
+      txt('↑ 拖动查看全部持仓 ↑', x + w2 / 2, y + L.listH - 16, 10.5, '#5f6c96');
+      hit.push({ x: x, y: y, w: w2, h: L.listH, scroll: true });
+    }
+    ctx.restore();
+    var total = holds.length ? '总浮盈 ' + (totalPL >= 0 ? '+' : '') + fmt(totalPL) : '';
+    if (total) txt(total, W / 2, y + L.listH + 2, 12.5, totalPL >= 0 ? '#ff5a5a' : '#3ddc84', true);
   }
 
   // ── 主场景 ──────────────────────────────────────────────
   function drawMain() {
     drawTop();
     drawNews();
-    drawMarket();
+    drawChips();
+    drawTabs();
+    if (st.tab === 'market') drawMarket(); else drawHold();
     var by = H - L.btnH - 26;
-    var label = '开盘 · 第 ' + st.day + ' 个交易日';
-    button(12, by, W - 24, L.btnH, label, '点一下，见证今天的行情', function () { advanceDay(); }, { hot: true });
+    button(12, by, W - 24, L.btnH, '开盘 · 第 ' + st.day + ' 个交易日', '点一下，见证今天的行情', function () { advanceDay(); }, { hot: true });
     if (toast) {
       var tw = Math.min(W - 24, ctx.measureText(toast.t).width + 40);
       ctx.fillStyle = 'rgba(255,210,122,0.14)'; rr((W - tw) / 2, by - 30, tw, 26, 13); ctx.fill();
@@ -162,35 +301,52 @@
     }
   }
 
-  // ── 交易弹窗 ────────────────────────────────────────────
+  // ── 交易弹窗（买入 / 加仓 / 卖出） ──────────────────────
   function drawModal() {
     var i = modal, s2 = st.stocks[i], po = st.pos[i];
     ctx.fillStyle = 'rgba(4,8,22,0.82)'; ctx.fillRect(0, 0, W, H);
-    var w2 = W - 40, x = 20, y = H * 0.22, h2 = 330;
-    panel(x, y, w2, h2, 'rgba(22,32,64,0.97)');
-    txt(s2.name + '（' + s2.nick + '）', x + 16, y + 14, 16.5, '#ffd27a', true, w2 - 60);
-    txt('现价 ' + fmtP(s2.price) + ' · 今日 ' + pctStr(s2.r), x + 16, y + 40, 13, s2.r >= 0 ? '#ff5a5a' : '#3ddc84');
+    var w2 = W - 40, x = 20;
     var hold = po.sh > 0;
-    var pl = hold ? (s2.price * po.sh - po.cost) : 0;
-    txt(hold ? '持仓 ' + po.sh + ' 股 · 市值 ' + fmt(s2.price * po.sh) + ' · 浮盈 ' + fmt(pl)
-             : '未持仓 · 可用现金 ' + fmt(st.cash), x + 16, y + 64, 12.5, hold ? (pl >= 0 ? '#3ddc84' : '#ff9aa5') : '#93a4d6');
-    var bh = 58, byy = y + 96;
-    if (!hold) {
-      var buys = [['试探仓 · 1 成', 0.1], ['半仓', 0.5], ['梭哈 · 全部', 1.0]];
-      buys.forEach(function (b, j) {
-        var amt = Math.floor(st.cash * b[1]);
-        var can = amt >= s2.price;
-        button(x + 16, byy + j * (bh + 10), w2 - 32, bh, b[0], can ? '买入 ' + Math.floor(amt / s2.price) + ' 股（约 ' + fmt(amt) + '）' : '现金不足',
-          can ? (function (frac) { return function () { buyStock(i, frac); }; })(b[1]) : null, { hot: j === 2 && can, disabled: !can });
-      });
-    } else {
+    var h2 = hold ? 400 : 300;
+    var y = Math.max(10, Math.min(H * 0.5 - h2 / 2, H - h2 - 16));
+    panel(x, y, w2, h2, 'rgba(22,32,64,0.97)');
+    txt(s2.name + '（' + s2.nick + '）', x + 16, y + 12, 16, '#ffd27a', true, w2 - 80);
+    txt(s2.sector + ' · ' + s2.tag + ' · 现价 ' + fmtP(s2.price) + ' · 今日 ' + pctStr(s2.r), x + 16, y + 38, 11.5, s2.r >= 0 ? '#ff5a5a' : '#3ddc84');
+    var pl = hold ? s2.price * po.sh - po.cost : 0;
+    txt(hold ? '持仓 ' + po.sh + ' 股 · 成本价 ' + (po.cost / po.sh).toFixed(2) + ' · 市值 ' + fmt(s2.price * po.sh) + ' · 浮盈 ' + (pl >= 0 ? '+' : '') + fmt(pl)
+             : '未持仓 · 可用现金 ' + fmt(st.cash), x + 16, y + 60, 11.5, hold ? (pl >= 0 ? '#3ddc84' : '#ff9aa5') : '#93a4d6');
+    var bh = 52, cy = y + 90;
+    // 买入三连（1成 / 半仓 / 梭哈）
+    txt('—— 买入 ——', x + 16, cy, 11, '#7f90c0'); cy += 18;
+    var bw3 = Math.floor((w2 - 32 - 12) / 3);
+    [['试探仓 · 1成', 0.1], ['半仓', 0.5], ['梭哈', 1.0]].forEach(function (b, j) {
+      var amt = Math.floor(st.cash * b[1]);
+      var can = amt >= s2.price;
+      button(x + 16 + j * (bw3 + 6), cy, bw3, bh, b[0], can ? Math.floor(amt / s2.price) + ' 股' : '现金不足',
+        can ? (function (frac) { return function () { if (frac === 1.0) say('zuoha'); buyStock(i, frac); }; })(b[1]) : null, { hot: j === 2 && can, disabled: !can });
+    });
+    cy += bh + 10;
+    // 加仓（持仓时）：追买与当前持仓同等金额
+    if (hold) {
+      var addAmt = Math.min(st.cash, po.cost);
+      var canAdd = addAmt >= s2.price;
+      button(x + 16, cy, w2 - 32, bh, '加仓 · 追买同等金额（摊薄成本）',
+        canAdd ? '再投 ' + fmt(addAmt) + ' → ' + Math.floor(addAmt / s2.price) + ' 股' : '现金不足，去割别的肉吧',
+        canAdd ? function () { addStock(i, addAmt); } : null, { hot: canAdd, disabled: !canAdd });
+      cy += bh + 10;
+    }
+    // 卖出（持仓时）
+    if (hold) {
+      txt('—— 卖出 ——', x + 16, cy, 11, '#7f90c0'); cy += 18;
+      var bw2c = Math.floor((w2 - 32 - 8) / 2);
       var half = Math.floor(po.sh / 2);
-      button(x + 16, byy, w2 - 32, bh, '卖出一半', half > 0 ? '回笼 ' + fmt(half * s2.price) : '持股太少，直接清仓吧', half > 0 ? function () { sellStock(i, half); } : null, { disabled: !(half > 0) });
-      button(x + 16, byy + bh + 10, w2 - 32, bh, '清仓离场', '回笼 ' + fmt(po.sh * s2.price), function () { sellStock(i, po.sh); }, { hot: true });
+      button(x + 16, cy, bw2c, bh, '卖出一半', half > 0 ? '回笼 ' + fmt(half * s2.price) : '持股太少', half > 0 ? function () { sellStock(i, half); } : null, { disabled: !(half > 0) });
+      button(x + 16 + bw2c + 8, cy, bw2c, bh, '清仓离场', '回笼 ' + fmt(po.sh * s2.price), function () { sellStock(i, po.sh); }, { hot: true });
+      cy += bh + 10;
     }
     ctx.fillStyle = 'rgba(70,84,130,0.85)'; rr(x + w2 - 92, y - 14, 80, 30, 15); ctx.fill();
     txt('关闭 ✕', x + w2 - 52, y - 6, 13, '#c6d2ff');
-    hit.push({ x: x + w2 - 92, y: y - 14, w: 80, h: 30, cb: function () { modal = null; } });
+    hit.push({ x: x + w2 - 92, y: y - 14, w: 80, h: 30, cb: function () { modal = null; SFX.tap(); } });
   }
   function buyStock(i, frac) {
     var s2 = st.stocks[i], po = st.pos[i];
@@ -201,7 +357,23 @@
     st.cash -= spend;
     po.cost += spend;
     po.sh += sh;
+    SFX.coin();
+    addFloat('买入 ' + sh + ' 股', W / 2, H * 0.3, '#ffd27a');
     toast = { t: '已买入 ' + s2.name + ' ' + sh + ' 股（' + fmt(spend) + '）' };
+    modal = null;
+  }
+  function addStock(i, amt) {
+    var s2 = st.stocks[i], po = st.pos[i];
+    amt = Math.min(amt, Math.floor(st.cash));
+    var sh = Math.floor(amt / s2.price);
+    if (sh < 1) { toast = { t: '现金不够加仓一股喵' }; return; }
+    var spend = sh * s2.price;
+    st.cash -= spend;
+    po.cost += spend;
+    po.sh += sh;
+    SFX.coin();
+    addFloat('加仓 ' + sh + ' 股', W / 2, H * 0.3, '#9fc0ff');
+    toast = { t: '加仓成功：' + s2.name + ' 再进 ' + sh + ' 股（' + fmt(spend) + '）' };
     modal = null;
   }
   function sellStock(i, sh) {
@@ -214,28 +386,24 @@
     po.sh -= sh;
     st.cash += proceeds;
     var pl = proceeds - avg * sh;
+    SFX.sell();
+    addFloat((pl >= 0 ? '落袋 +' : '割肉 -') + fmt(Math.abs(pl)), W / 2, H * 0.3, pl >= 0 ? '#3ddc84' : '#ff9aa5');
     toast = { t: '已卖出 ' + s2.name + ' ' + sh + ' 股，' + (pl >= 0 ? '落袋 ' + fmt(pl) : '割肉 ' + fmt(-pl)) };
-    logMeme(pl < 0);
+    if (pl < 0 && Math.random() < 0.4) toast = { t: D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] };
     modal = null;
-  }
-  function logMeme(bad) {
-    if (bad && Math.random() < 0.4) toast = { t: D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] };
   }
 
   // ── 开盘：推进一天 ──────────────────────────────────────
   function advanceDay() {
-    st.moves = [];
-    st.stocks.forEach(function (s2, i) {
+    st.stocks.forEach(function (s2) {
       var r = Math.max(-0.12, Math.min(0.20, (Math.random() * 2 - 1) * s2.vol + s2.bias));
       s2.prev = s2.price;
       s2.price = Math.max(0.5, s2.price * (1 + r));
       s2.r = s2.price / s2.prev - 1;
       s2.bias = 0;
-      st.moves.push(r);
-      if (s2.r >= 0.09) toast = { t: s2.name + ' ' + D.memes.limitUp[Math.floor(Math.random() * D.memes.limitUp.length)] };
-      else if (s2.r <= -0.09) toast = { t: s2.name + ' ' + D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] };
+      if (s2.r >= 0.09) { toast = { t: s2.name + ' ' + D.memes.limitUp[Math.floor(Math.random() * D.memes.limitUp.length)] }; say('limit_up'); }
+      else if (s2.r <= -0.09) { toast = { t: s2.name + ' ' + D.memes.limitDown[Math.floor(Math.random() * D.memes.limitDown.length)] }; say('limit_down'); }
     });
-    // 新闻：45% 概率放一条，作为次日 bias
     if (Math.random() < 0.45 && st.events.length) {
       var n = st.events.shift();
       if (!st.events.length) st.events = shuffle(D.newsPool.slice());
@@ -246,7 +414,6 @@
       st.newsText = '【小尾巴财经台】' + D.systemLines[Math.floor(Math.random() * D.systemLines.length)];
     }
     st.day++;
-    // 结局判定
     if (assets() >= st.target) { endGame('win'); return; }
     if (assets() < 12000 && st.day > 5) { endGame('broke'); return; }
     if (st.day > D.maxDay) { endGame(assets() >= st.target ? 'win' : 'yearend'); return; }
@@ -254,7 +421,12 @@
 
   // ── 结局 ────────────────────────────────────────────────
   var endType = null;
-  function endGame(type) { endType = type; scene = 'end'; }
+  function endGame(type) {
+    endType = type; scene = 'end';
+    if (type === 'win') say('win');
+    else if (type === 'broke') say('broke');
+    else if (type === 'yearend') SFX.fail();
+  }
   function drawEnd() {
     var a = assets();
     var win = endType === 'win';
@@ -291,7 +463,7 @@
     button(24, H - 110, W - 48, 88, '再来一年', '换个愿望 / 换个打法', function () { scene = 'title'; st = null; }, { hot: true });
   }
 
-  // ── 标题（元旦立 flag） ─────────────────────────────────
+  // ── 标题 ────────────────────────────────────────────────
   function drawTitle() {
     txt('🎆 2027 · 游资暴富模拟器 🐋', W / 2, 22, 21, '#ffd27a', true);
     txt('元旦零点，你在朋友圈立下了今年的 flag……', W / 2, 58, 13, '#93a4d6');
@@ -303,15 +475,17 @@
       panel(16, y, W - 32, h2, 'rgba(28,40,80,0.9)');
       txt('🧨 ' + w2.t + '（目标 ' + fmt(w2.target) + '）', 30, y + 12, 15.5, '#9fc0ff', true, W - 64);
       txt(w2.sub, 30, y + 40, 12, '#a9b6dd');
-      txt('本金 ' + fmt(D.startCash) + ' · ' + D.maxDay + ' 个交易日 · 谐音股海任你梭哈', 30, y + 62, 11, '#7f90c0');
-      hit.push({ x: 16, y: y, w: W - 32, h: h2, cb: (function (idx) { return function () { st = newState(idx); scene = 'main'; }; })(i) });
+      txt('本金 ' + fmt(D.startCash) + ' · ' + D.maxDay + ' 个交易日 · ' + D.stocks.length + ' 只谐音股 · 7 大板块', 30, y + 62, 11, '#7f90c0');
+      hit.push({ x: 16, y: y, w: W - 32, h: h2, cb: (function (idx) { return function () { st = newState(idx); SFX.coin(); scene = 'main'; }; })(i) });
       y += h2 + 12;
     });
-    txt('6 只纯虚构谐音股 · 涨红跌绿 · 纯属虚构不构成投资建议', W / 2, H - 26, 10.5, '#5f6c96');
+    txt('纯虚构谐音股 · 涨红跌绿 · 不构成投资建议', W / 2, H - 26, 10.5, '#5f6c96');
   }
 
   // ── 主循环 / 输入 ───────────────────────────────────────
-  function frame() {
+  function frame(ts) {
+    var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
     hit = [];
     ctx.clearRect(0, 0, W, H);
     var g = ctx.createLinearGradient(0, 0, 0, H);
@@ -321,6 +495,15 @@
     else if (scene === 'main') drawMain();
     else if (scene === 'end') drawEnd();
     if (modal !== null && scene === 'main') drawModal();
+    // 飘字
+    for (var i = floaters.length - 1; i >= 0; i--) {
+      var f = floaters[i];
+      f.y += f.vy * dt; f.life -= dt;
+      if (f.life <= 0) { floaters.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.maxLife * 1.6));
+      txt(f.t, f.x, f.y, f.size, f.c, true);
+      ctx.globalAlpha = 1;
+    }
     requestAnimationFrame(frame);
   }
   function toLocal(e) {
@@ -333,10 +516,16 @@
       for (var i = hit.length - 1; i >= 0; i--) {
         var h2 = hit[i];
         if (p2.x >= h2.x && p2.x <= h2.x + h2.w && p2.y >= h2.y && p2.y <= h2.y + h2.h) {
+          if (h2.scroll) { dragY = p2.y; return; }
           if (h2.cb) h2.cb();
           return;
         }
       }
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (e.buttons !== 1 || !st) return;
+      var p2 = toLocal(e);
+      if (dragY !== null) { st.scroll += dragY - p2.y; dragY = p2.y; }
     });
     canvas.addEventListener('pointerup', function () { dragY = null; });
   }
