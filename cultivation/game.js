@@ -29,7 +29,7 @@
       wi: worldIdx, w: w, o: o,
       talent: null, talentDrawn: false,
       pills: pills, exp: 0, realm: 0,
-      age: 0, round: 0, failStreak: 0, guide: 0,
+      age: 0, round: 0, failStreak: 0, guide: 0, rings: 0,
       log: [], evQueue: shuffle(w.events.slice()),
     };
     (w.initialPills.slice()).forEach(function (n) { pills[n] = (pills[n] || 0) + 1; });
@@ -41,6 +41,14 @@
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function year() { return st.w.yearStart + st.age; }
   function cost() { return st.w.costs[st.realm]; }
+  function expName() { return (st.w.ui && st.w.ui.expName) || '修为'; }
+  function actName(k) { return (st.w.ui && st.w.ui[k]) || ({ kuxiu: '苦修', lianli: '历练', fudan: '服丹', tupo: '突破' })[k]; }
+  function kuxiuSub() {
+    var tiers = st.w.ui && st.w.ui.kuxiuTiers;
+    if (!tiers) return '稳步提升修为';
+    for (var i = 0; i < tiers.length; i++) if (st.realm <= tiers[i].rmax) return '修炼法：' + tiers[i].label;
+    return '修炼法：苦修';
+  }
   function speedMul() { return 1 + ((st.talent && st.talent.speed) || 0) / 100 + ((st.o && st.o.speed) || 0) / 100; }
   function brkBonus() { return ((st.talent && st.talent.brk) || 0) / 100; }
   function pillNames() { return Object.keys(st.pills).filter(function (k) { return st.pills[k] > 0; }); }
@@ -126,10 +134,11 @@
     var g = ctx.createLinearGradient(p + 10, 0, p + 10 + bw * pct, 0);
     g.addColorStop(0, '#4f7dff'); g.addColorStop(1, '#9f6bff');
     if (pct > 0.02) { ctx.fillStyle = g; rr(p + 10, by, Math.max(8, bw * pct), 14, 7); ctx.fill(); }
-    txt('修为 ' + st.exp + ' / ' + cost() + (pct >= 1 ? '  ✨圆满，可突破！' : ''), p + 12, by + 2, 11, '#c6d2ff');
+    txt(expName() + ' ' + st.exp + ' / ' + cost() + (pct >= 1 ? '  ✨圆满，可晋升！' : ''), p + 12, by + 2, 11, '#c6d2ff');
     // chips
     var chipY = by + 22, cx = p + 10;
     var chips = ['身份: ' + st.o.name, '天赋: ' + (st.talent ? st.talent.r + ' ' + st.talent.name : '待判定')];
+    if (st.w.ring) chips.push('魂环 ×' + st.rings);
     pillNames().forEach(function (n) { chips.push(n + ' ×' + st.pills[n]); });
     chips.forEach(function (c) {
       ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -187,10 +196,14 @@
     var full = st.exp >= cost();
     var g1 = st.guide === 1, g2 = st.guide === 2, g3 = st.guide === 3;
     var guideOn = g1 || g2 || g3;
-    button(x1, by, bw, bh, '苦修', '稳步提升修为', function () { spin('kuxiu'); }, { noHit: g3 });
-    button(x2, by, bw, bh, '历练', '奇遇 / 贵人 / 意外', function () { spin('lianli'); }, { noHit: g1 || g3 });
-    button(x1, by + bh + gap, bw, bh, '服丹', noPill ? '没有丹药了，历练可能捡到' : '消耗丹药涨修为', function () { spin('fudan'); }, { disabled: noPill, noHit: g1 || g3 });
-    button(x2, by + bh + gap, bw, bh, '突破', full ? '冲击【' + st.w.realms[st.realm + 1] + '】！' : '修为未圆满', function () { spin('tupo'); }, { disabled: !full, hot: full, noHit: guideOn && !g3 });
+    var needRing = st.w.ring && st.rings < 1;
+    button(x1, by, bw, bh, actName('kuxiu'), kuxiuSub(), function () { spin('kuxiu'); }, { noHit: g3 });
+    button(x2, by, bw, bh, actName('lianli'), '奇遇 / 贵人 / 意外', function () { spin('lianli'); }, { noHit: g1 || g3 });
+    button(x1, by + bh + gap, bw, bh, actName('fudan'), noPill ? '没有丹药了，' + actName('lianli') + '可能捡到' : '消耗丹药涨' + expName(), function () { spin('fudan'); }, { disabled: noPill, noHit: g1 || g3 });
+    var tupoSub = needRing ? '需魂环 ×1（' + actName('lianli') + '可得）'
+      : full ? '冲击【' + st.w.realms[st.realm + 1] + '】！'
+      : expName() + '未圆满';
+    button(x2, by + bh + gap, bw, bh, actName('tupo'), tupoSub, function () { spin('tupo'); }, { disabled: !full || needRing, hot: full && !needRing, noHit: guideOn && !g3 });
     // 结果弹字条 / 小尾巴状态提示条
     if (toast) {
       var tw = ctx.measureText(toast.t).width + 40;
@@ -198,8 +211,9 @@
       ctx.fillStyle = 'rgba(255,210,122,0.14)'; rr(tx, by - 30, Math.max(tw, 180), 26, 13); ctx.fill();
       txt(toast.t, W / 2, by - 26, 14, '#ffd27a', true);
     } else if (!guideOn) {
-      var hint = full ? '✨ 修为圆满！点【突破】升境界喵～'
-        : (noPill ? '丹药空了～【历练】说不定能捡到' : '');
+      var hint = full && needRing ? '魂力圆满！还差一枚魂环，去【历练】猎取～'
+        : full ? '✨ ' + expName() + '圆满！点【' + actName('tupo') + '】晋阶喵～'
+        : (noPill ? '丹药空了～【' + actName('lianli') + '】说不定能捡到' : '');
       if (hint) txt(hint, W / 2, by - 26, 13, '#7f90c0');
     }
     if (guideOn) drawGuide(by, bh, bw, x1, x2, noPill, full);
@@ -260,6 +274,11 @@
     else if (kind === 'lianli') slices = D.wheels.lianli.slices;
     else if (kind === 'fudan') slices = D.wheels.fudan.slices;
     else slices = buildTupoSlices();
+    if (kind === 'lianli' && st.w.ring) {
+      slices = slices.map(function (sl) {
+        return sl.t.indexOf('采到灵药') >= 0 ? { t: '🏹 猎得魂环', ring: true, w: sl.w } : sl;
+      });
+    }
     var idx = pickWeighted(slices);
     wheel = { kind: kind, slices: slices, idx: idx, a0: Math.random() * 6.28, start: performance.now(), dur: 2000, done: false };
   }
@@ -306,6 +325,7 @@
     if (s.ev) { openEvent(); return; }
     var gain = Math.round(cost() * s.p / 100 * speedMul());
     st.exp = Math.max(0, st.exp + gain);
+    if (s.ring) { st.rings += 1; log('【猎魂】搏杀得胜，猎得一枚魂环！', 'good'); }
     if (s.pill) giveRandomPill();
     var tag = kind === 'kuxiu' ? '苦修' : '历练';
     afterAction('【' + tag + '】' + s.t, gain, s.p < 0);
@@ -319,6 +339,13 @@
     st.round++;
     st.age += st.age < 6 ? 3 : 1;
     if (st.age < 6) log('【幼年】' + st.w.childLines[Math.floor(Math.random() * st.w.childLines.length)], 'story');
+    var tiers = st.w.ui && st.w.ui.kuxiuTiers;
+    if (tiers) {
+      var cur = null, prev = null;
+      tiers.forEach(function (t2) { if (st.realm <= t2.rmax && !cur) cur = t2; });
+      tiers.forEach(function (t2) { if (st.realm - 1 <= t2.rmax && !prev) prev = t2; });
+      if (cur && prev && cur.label !== prev.label) log('【修炼法进阶】解锁新修炼法——' + cur.label + '！', 'sys');
+    }
     checkFull();
   }
   function checkFull() {
@@ -355,10 +382,12 @@
     }
     st.failStreak = 0;
     if (st.guide === 3) { st.guide = 0; seenGuide = true; }
+    if (st.w.ring && st.rings > 0) st.rings--; // 斗罗：晋阶必吸一枚魂环
     st.realm++;
     var to = st.w.realms[st.realm];
     st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
-    log((s.brk === 'big' ? '【突破】⚡⚡ 天地异象！大成功！' : '【突破】⚡ 水到渠成！') + ' 晋入【' + to + '】！', 'gold');
+    var flavor = st.w.ring ? '魂环融入武魂，' : '';
+    log((s.brk === 'big' ? '【晋阶】⚡⚡ 天地异象！大成功！' : '【晋阶】⚡ 水到渠成！') + flavor + '晋入【' + to + '】！', 'gold');
     if (st.realm >= st.w.realms.length - 1) { endGame(true); return; }
     bump();
   }
@@ -389,6 +418,7 @@
       st.exp = Math.max(0, st.exp + gain);
     }
     if (c.pill) { st.pills[c.pill] = (st.pills[c.pill] || 0) + 1; log('【收获】' + c.pill + ' ×1', 'good'); }
+    if (c.ring) { st.rings += c.ring; log('【收获】魂环 ×' + c.ring + '，融入武魂！', 'good'); }
     log('【' + m.title.replace(' · ', '·') + '】你选择了「' + c.label + '」。', 'story');
     afterAction('', gain, false);
   }
@@ -499,7 +529,7 @@
     var rows = [
       ['世界', st.w.name], ['最终境界', finalRealm], ['天赋', st.talent.r + ' ' + st.talent.name],
       ['出身', st.o.name], ['总回合', st.round + ' 回合'], ['享年', st.age + ' 岁'],
-    ];
+    ].concat(st.w.ring ? [['猎得魂环', st.rings + ' 枚']] : []);
     rows.forEach(function (r, i) {
       txt(r[0], 40, y + 14 + i * 28, 12.5, '#7f90c0');
       txt(String(r[1]), 150, y + 12 + i * 28, 14, '#eef3ff', true, W - 190);
