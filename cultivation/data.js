@@ -34,13 +34,17 @@ window.GAME_DATA = {
         { name: '没落世家旁支·少爷', desc: '有个当族长的远房叔伯，家里还留点底子', pill: '聚气散', expPct: 10 },
         { name: '猎户之子', desc: '在魔兽山脉边长大，皮糙肉厚', speed: 10 },
         { name: '拍卖行外姓学徒', desc: '在拍卖行打杂，见多识广、认得几味药', pill: '碧髓灵液', expPct: 5 },
+        { name: '刚被退婚的少年', desc: '婚书被当众撕碎，你立下了三年之约', speed: 15 },
       ],
       talents: [
-        { r: 'SSR', name: '异火亲和', speed: 30, w: 5 },
-        { r: 'SSR', name: '灵魂天赋·强', speed: 5, brk: 10, w: 5 },
-        { r: 'SR', name: '老药师眷顾', speed: 10, brk: 4, w: 25 },
-        { r: 'R', name: '斗气亲和', speed: 20, w: 32 },
-        { r: 'R', name: '皮糙肉厚', speed: 10, w: 33 },
+        { r: 'SSR', name: '异火亲和', speed: 30, w: 4 },
+        { r: 'SSR', name: '灵魂天赋·强', speed: 5, brk: 10, w: 4 },
+        { r: 'SSR', name: '吞噬之体', speed: 28, brk: 5, w: 4 },
+        { r: 'SR', name: '老药师眷顾', speed: 10, brk: 4, w: 18 },
+        { r: 'SR', name: '焚诀残页', speed: 22, w: 12 },
+        { r: 'R', name: '斗气亲和', speed: 20, w: 24 },
+        { r: 'R', name: '皮糙肉厚', speed: 10, w: 20 },
+        { r: 'R', name: '炼药师手感', speed: 8, pillBoost: 30, w: 14 },
       ],
       pills: [
         { name: '聚气散', v: 80 },
@@ -74,6 +78,22 @@ window.GAME_DATA = {
             { label: '绕路', expPct: 8, pill: '聚气散' },
           ],
         },
+        {
+          title: '羞辱 · 三年之约',
+          text: '婚书上盖了章，也当众撕了个干净。三年之约，立还是不立？',
+          choices: [
+            { label: '莫欺少年穷', expPct: 18 },
+            { label: '一笑而过', expPct: 10, pill: '聚气散' },
+          ],
+        },
+        {
+          title: '奇遇 · 陨落火种',
+          text: '塔底封着一枚陨落的火种，隔着石壁都在发烫。',
+          choices: [
+            { label: '炼化火种', expPct: 28 },
+            { label: '带去换赏钱', pill: '紫心破障丹' },
+          ],
+        },
       ],
     },
     {
@@ -104,13 +124,17 @@ window.GAME_DATA = {
         { name: '青云村农家娃', desc: '村里人都说，穷人的孩子早当家', speed: 10 },
         { name: '魂师世家旁系子弟', desc: '家里供着聚魂丹，就等你觉醒', pill: '聚魂丹', expPct: 5 },
         { name: '怪物学院预备生', desc: '名额是买来的，但也算数', speed: 5, expPct: 10 },
+        { name: '武殿养子', desc: '长老殿的大人物亲自把你抱回去养的', expPct: 8, ring: 1 },
       ],
       talents: [
-        { r: 'SSR', name: '双生武魂', speed: 35, w: 5 },
+        { r: 'SSR', name: '双生武魂', speed: 35, w: 4 },
         { r: 'SSR', name: '先天满魂力', speed: 10, brk: 10, w: 5 },
-        { r: 'SR', name: '严厉的老师指点', speed: 20, brk: 3, w: 25 },
-        { r: 'R', name: '器武魂·青藤', speed: 15, w: 32 },
-        { r: 'R', name: '兽武魂·银霜虎', speed: 10, w: 33 },
+        { r: 'SSR', name: '魂环生长', speed: 18, regrow: 1, w: 4 },
+        { r: 'SR', name: '严厉的老师指点', speed: 20, brk: 3, w: 20 },
+        { r: 'SR', name: '天赋词条·如意', speed: 15, brk: 3, w: 10 },
+        { r: 'R', name: '器武魂·青藤', speed: 15, w: 26 },
+        { r: 'R', name: '兽武魂·银霜虎', speed: 10, w: 20 },
+        { r: 'R', name: '玄天功·内功', speed: 14, w: 11 },
       ],
       pills: [
         { name: '聚魂丹', v: 80 },
@@ -144,6 +168,22 @@ window.GAME_DATA = {
             { label: '小心带走', pill: '仙草·碧心兰' },
           ],
         },
+        {
+          title: '试炼 · 猎魂森林',
+          text: '大队在林子外围扎营，深处传来魂兽的低吼。',
+          choices: [
+            { label: '深入腹地', expPct: 15, ring: 1 },
+            { label: '随队围猎', ring: 1 },
+          ],
+        },
+        {
+          title: '签到 · 第七天',
+          text: '你坚持在觉醒石前签到，今天是第七天。',
+          choices: [
+            { label: '连续签到奖励', expPct: 20 },
+            { label: '领首签礼包', pill: '万年魂环结晶' },
+          ],
+        },
       ],
     },
     {
@@ -173,13 +213,17 @@ window.GAME_DATA = {
         { name: '普通高中毕业生', desc: '成绩平平，运气未知', speed: 10 },
         { name: '狮心学院新生', desc: '通知书已到手，试剂已入库', pill: '龙血试剂', expPct: 5 },
         { name: '混血种世家子弟', desc: '家训第一条：藏好你的言灵', pill: '言灵笔记', expPct: 10 },
+        { name: '狮心会候补生', desc: '名单上有你，但考核才刚刚开始', speed: 12, pill: '炼金药剂' },
       ],
       talents: [
-        { r: 'SSR', name: '言灵·炽焰', speed: 30, brk: 5, w: 5 },
-        { r: 'SSR', name: '言灵·风刃', speed: 25, brk: 5, w: 5 },
-        { r: 'SR', name: '血统 A 级', speed: 20, brk: 4, w: 25 },
-        { r: 'R', name: '血统 B 级', speed: 10, w: 32 },
-        { r: 'R', name: '苦练的刀术', speed: 15, w: 33 },
+        { r: 'SSR', name: '言灵·炽焰', speed: 30, brk: 5, w: 4 },
+        { r: 'SSR', name: '言灵·风刃', speed: 25, brk: 5, w: 4 },
+        { r: 'SSR', name: '言灵·镇魂', speed: 22, brk: 8, w: 4 },
+        { r: 'SR', name: '血统 A 级', speed: 20, brk: 4, w: 15 },
+        { r: 'SR', name: '隐藏评测·S', speed: 24, w: 12 },
+        { r: 'R', name: '血统 B 级', speed: 10, w: 30 },
+        { r: 'R', name: '苦练的刀术', speed: 15, w: 19 },
+        { r: 'R', name: '执行部勤务', speed: 12, w: 12 },
       ],
       pills: [
         { name: '龙血试剂', v: 80 },
@@ -211,6 +255,22 @@ window.GAME_DATA = {
           choices: [
             { label: '强行压制', expPct: 20 },
             { label: '干脆释放', expPct: 12, pill: '言灵笔记' },
+          ],
+        },
+        {
+          title: '任务 · 大江龙潮',
+          text: '江面下有大东西在游，学舰队已就位，等你的决断。',
+          choices: [
+            { label: '逆流而上', expPct: 25 },
+            { label: '配合学舰队', expPct: 12, pill: '炼金药剂' },
+          ],
+        },
+        {
+          title: '奇遇 · 青铜王座',
+          text: '地底裂开一道缝，王座就在下面等着——它好像已经等了很久。',
+          choices: [
+            { label: '坐上去', expPct: 30 },
+            { label: '烧掉王座', pill: '龙王血结晶' },
           ],
         },
       ],
