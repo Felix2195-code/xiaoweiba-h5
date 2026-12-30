@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 800px; overflow: hidden; }
+  body { position: relative; background: #0a0f1f;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  .art { position: absolute; left: 0; top: 0; width: 1200px; height: 800px; object-fit: cover; }
+  .shade { position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgba(5,8,18,.92) 0%, rgba(5,8,18,.72) 34%, rgba(5,8,18,.20) 60%, rgba(5,8,18,0) 80%); }
+  .left { position: absolute; left: 70px; top: 118px; width: 560px; }
+  .tag { display: inline-block; font-size: 20px; letter-spacing: 3px; color: #8ddcff;
+    padding: 7px 16px; border-radius: 30px; border: 1px solid rgba(120,200,255,.45);
+    background: rgba(20,40,80,.45); }
+  h1 { margin-top: 26px; font-size: 52px; line-height: 1.18; font-weight: 800; letter-spacing: 2px; white-space: nowrap;
+    color: #f6da90; text-shadow: 0 2px 0 rgba(0,0,0,.4), 0 0 36px rgba(243,214,138,.45);
+    font-family: "STKaiti", "KaiTi", "Songti SC", serif; }
+  .sub { margin-top: 18px; font-size: 25px; color: #e6ecfa; letter-spacing: 2px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .line { margin-top: 12px; font-size: 18px; color: #c2cfe6; letter-spacing: 1px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .worlds { position: absolute; left: 70px; bottom: 56px; display: flex; gap: 16px; }
+  .chip { font-size: 24px; color: #f2ead6; padding: 11px 22px; border-radius: 14px;
+    background: rgba(12,22,48,.78); border: 1px solid rgba(140,180,255,.35); }
+</style>
+</head>
+<body>
+  <img class="art" src="cultivation-text/cover-art.png" alt="">
+  <div class="shade"></div>
+  <div class="left">
+    <span class="tag">文字互动 · 穿越模拟器</span>
+    <h1>小尾巴 · 修炼模拟器</h1>
+    <div class="sub">斗破 / 斗罗 / 龙族 · 三界任选</div>
+    <div class="line">婴儿降生 → 选择出身 → 系统抽天赋 → 转盘开奖突破</div>
+  </div>
+  <div class="worlds">
+    <span class="chip">🔥 斗气大陆</span>
+    <span class="chip">🌀 武魂大陆</span>
+    <span class="chip">🐉 龙族世界</span>
+  </div>
+</body>
+</html>
