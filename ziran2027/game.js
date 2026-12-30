@@ -245,40 +245,112 @@
     ctx.restore();
   }
 
-  // ── 持仓面板（成本价/盈亏） ─────────────────────────────
+  // ── 持仓面板（券商 App 风格：资产汇总 + 列表头 + 四列明细 + 快捷操作） ──
+  function sellAll(mode) { // mode: null 全清 / 1 只卖盈利 / -1 只卖亏损
+    var total = 0, n = 0;
+    for (var i = 0; i < st.stocks.length; i++) {
+      var po = st.pos[i];
+      if (!po.sh) continue;
+      var s2 = st.stocks[i];
+      var pl = s2.price * po.sh - po.cost;
+      if (mode === 1 && pl <= 0) continue;
+      if (mode === -1 && pl >= 0) continue;
+      total += s2.price * po.sh;
+      st.cash += s2.price * po.sh;
+      po.cost = 0; po.sh = 0;
+      n++;
+    }
+    if (!n) { toast = { t: mode === 1 ? '没有盈利的持仓喵' : mode === -1 ? '没有亏损的持仓喵' : '当前空仓喵' }; return; }
+    SFX.sell();
+    toast = { t: '已卖出 ' + n + ' 只，回笼 ' + fmt(total) };
+    modal = null;
+  }
   function drawHold() {
     var p = L.pad, x = p, y = L.listY, w2 = W - p * 2;
     var holds = [];
-    for (var i = 0; i < st.stocks.length; i++) if (st.pos[i].sh > 0) holds.push(i);
+    var mv = 0, pl = 0, dayPl = 0, costAll = 0, dayBase = 0;
+    for (var i = 0; i < st.stocks.length; i++) {
+      var s3 = st.stocks[i], po0 = st.pos[i];
+      if (!po0.sh) continue;
+      holds.push(i);
+      mv += po0.sh * s3.price;
+      pl += po0.sh * s3.price - po0.cost;
+      costAll += po0.cost;
+      dayPl += po0.sh * (s3.price - s3.prev);
+      dayBase += po0.sh * s3.prev;
+    }
     ctx.save();
     rr(x, y, w2, L.listH, 10); ctx.clip();
     if (!holds.length) {
-      txt('暂无持仓', W / 2, y + 30, 15, '#5f6c96');
-      txt('去「行情」点一只股票，梭哈就完事了喵', W / 2, y + 58, 12.5, '#7f90c0');
+      txt('暂无持仓', W / 2, y + 34, 15, '#5f6c96');
+      txt('去「行情」点一只股票，梭哈就完事了喵', W / 2, y + 62, 12.5, '#7f90c0');
       ctx.restore(); return;
     }
-    var totalPL = 0;
-    holds.forEach(function (i, k) {
-      var s2 = st.stocks[i], po = st.pos[i], py = y + 4 + k * (L.rowH + 6) - st.scroll;
-      if (py + L.rowH < y || py > y + L.listH) return;
-      var val = po.sh * s2.price, pl = val - po.cost, plPct = po.cost > 0 ? pl / po.cost : 0;
-      totalPL += pl;
-      var up = pl >= 0;
-      panel(x + 2, py, w2 - 4, L.rowH, 'rgba(24,34,66,0.72)');
-      txt(s2.name, x + 12, py + 5, 14.5, '#eef3ff', true);
-      txt(po.sh + ' 股 · 成本 ' + (po.cost / po.sh).toFixed(2), x + 12, py + 27, 10.5, '#7f90c0');
-      txt('市值 ' + fmt(val), x + w2 * 0.46, py + 5, 12, '#c6d2ff', true);
-      txt((up ? '+' : '') + fmt(pl) + '（' + pctStr(plPct) + '）', x + w2 * 0.46, py + 27, 12, up ? '#ff5a5a' : '#3ddc84', true);
-      hit.push({ x: x + 2, y: py, w: w2 - 4, h: L.rowH, cb: (function (idx) { return function () { modal = idx; SFX.tap(); }; })(i) });
-    });
-    var rowsH = holds.length * (L.rowH + 6);
-    if (rowsH > L.listH) {
-      txt('↑ 拖动查看全部持仓 ↑', x + w2 / 2, y + L.listH - 16, 10.5, '#5f6c96');
-      hit.push({ x: x, y: y, w: w2, h: L.listH, scroll: true });
+    // ── 资产汇总区（两行三列，券商风） ──
+    var total = assets();
+    var pos = Math.round(mv / Math.max(1, total) * 100);
+    var s1 = [
+      ['总盈亏', (pl >= 0 ? '+' : '') + fmt(pl), pl >= 0 ? '#ff5a5a' : '#3ddc84', costAll > 0 ? ((pl / costAll) * 100).toFixed(2) + '%' : '--'],
+      ['今日盈亏', (dayPl >= 0 ? '+' : '') + fmt(dayPl), dayPl >= 0 ? '#ff5a5a' : '#3ddc84', dayBase > 0 ? ((dayPl / dayBase) * 100).toFixed(2) + '%' : '--'],
+      ['持仓市值', fmt(mv), '#c6d2ff', '仓位 ' + pos + '%'],
+      ['可用现金', fmt(st.cash), '#eef3ff', ''],
+      ['持仓只数', holds.length + ' / ' + st.stocks.length, '#eef3ff', ''],
+      ['持仓股数', String(holds.reduce(function (a, i2) { return a + st.pos[i2].sh; }, 0)), '#eef3ff', ''],
+    ];
+    var cw3 = w2 / 3;
+    for (var r = 0; r < 2; r++) {
+      for (var c = 0; c < 3; c++) {
+        var cell = s1[r * 3 + c], cx0 = x + 4 + c * cw3;
+        txt(cell[0], cx0 + 8, y + 8 + r * 30, 10, '#7f90c0');
+        txt(cell[1], cx0 + 8, y + 20 + r * 30, 12.5, cell[2], true, cw3 - 12);
+        if (cell[3]) txt(cell[3], cx0 + 8 + ctx.measureText(cell[1]).width + 26, y + 22 + r * 30, 9.5, '#7f90c0');
+      }
     }
+    // ── 列表头 ──
+    var hy = y + 66;
+    txt('名称 / 市值', x + 12, hy, 10, '#5f6c96');
+    txt('盈亏', x + w2 * 0.46, hy, 10, '#5f6c96');
+    txt('持仓/可用', x + w2 * 0.68, hy, 10, '#5f6c96');
+    txt('成本/现价', x + w2 - 12 - ctx.measureText('成本/现价').width, hy, 10, '#5f6c96');
+    var upCol = '#ff5a5a', dnCol = '#3ddc84';
+    // ── 逐股明细（可滚动区） ──
+    var ry0 = hy + 18, avail = L.listH - (hy + 18 - y) - 46;
+    var rowH2 = 48;
+    var off = Math.max(0, Math.min(st.scroll, Math.max(0, holds.length * rowH2 - avail)));
+    holds.forEach(function (i2, k) {
+      var s4 = st.stocks[i2], po = st.pos[i2];
+      var v = po.sh * s4.price, pnl = v - po.cost, avg = po.cost / po.sh;
+      var py = ry0 + k * rowH2 - off;
+      if (py + rowH2 < ry0 || py > y + L.listH - 46) return;
+      var up = pnl >= 0;
+      txt(s4.name, x + 12, py + 4, 14, '#eef3ff', true, w2 * 0.40);
+      txt(fmt(v), x + 12, py + 25, 11.5, '#9fb2e6');
+      txt((pnl >= 0 ? '+' : '') + fmt(pnl), x + w2 * 0.46, py + 4, 12.5, up ? upCol : dnCol, true, w2 * 0.2);
+      txt((pnl >= 0 ? '+' : '') + (avg > 0 ? (pnl / po.cost * 100).toFixed(2) : '0.00') + '%', x + w2 * 0.46, py + 25, 11.5, up ? upCol : dnCol);
+      txt(String(po.sh), x + w2 * 0.68, py + 4, 12.5, '#c6d2ff', true);
+      txt('可用 ' + po.sh, x + w2 * 0.68, py + 25, 10.5, '#7f90c0');
+      txt(s4.price.toFixed(2), x + w2 - 12 - ctx.measureText(s4.price.toFixed(2)).width, py + 4, 12.5, up ? upCol : dnCol, true);
+      txt('成本 ' + avg.toFixed(2), x + w2 - 12 - ctx.measureText('成本 ' + avg.toFixed(2)).width, py + 25, 10.5, '#7f90c0');
+      hit.push({ x: x + 2, y: py, w: w2 - 4, h: rowH2, cb: (function (idx) { return function () { modal = idx; SFX.tap(); }; })(i2) });
+    });
+    if (holds.length * rowH2 > avail) {
+      txt('↑ 上下拖动查看全部持仓 ↑', x + w2 / 2, ry0 + avail + 2, 10.5, '#5f6c96');
+      hit.push({ x: x, y: ry0, w: w2, h: avail, scroll: true });
+    }
+    // ── 快捷操作栏 ──
+    var qy = y + L.listH - 42;
+    var qw = Math.floor((w2 - 16) / 3);
+    [['⚡ 一键清仓', function () { sellAll(null); }, true], ['📈 只卖盈利', function () { sellAll(1); }, false], ['📉 只卖亏损', function () { sellAll(-1); }, false]].forEach(function (b, j) {
+      var qx = x + 4 + j * (qw + 4);
+      ctx.fillStyle = b[2] ? 'rgba(90,130,255,0.28)' : 'rgba(30,44,88,0.9)';
+      rr(qx, qy, qw, 34, 9); ctx.fill();
+      ctx.strokeStyle = 'rgba(140,170,255,0.4)'; ctx.lineWidth = 1; ctx.stroke();
+      txt(b[0], qx + qw / 2, qy + 9, 12.5, b[2] ? '#eef3ff' : '#9fb2e6', true, qw - 8);
+      hit.push({ x: qx, y: qy, w: qw, h: 34, cb: b[1] });
+    });
     ctx.restore();
-    var total = holds.length ? '总浮盈 ' + (totalPL >= 0 ? '+' : '') + fmt(totalPL) : '';
-    if (total) txt(total, W / 2, y + L.listH + 2, 12.5, totalPL >= 0 ? '#ff5a5a' : '#3ddc84', true);
+    // 总浮盈一行
+    txt('总浮盈 ' + (pl >= 0 ? '+' : '') + fmt(pl) + '（成本 ' + fmt(costAll) + '）', W / 2, y + L.listH + 2, 12.5, pl >= 0 ? '#ff5a5a' : '#3ddc84', true);
   }
 
   // ── 主场景 ──────────────────────────────────────────────
