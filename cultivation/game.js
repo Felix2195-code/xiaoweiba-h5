@@ -35,6 +35,7 @@
     (w.initialPills.slice()).forEach(function (n) { pills[n] = (pills[n] || 0) + 1; });
     if (o.pill) pills[o.pill] = (pills[o.pill] || 0) + 1;
     if (o.expPct) s.exp = Math.round(w.costs[0] * o.expPct / 100);
+    if (o.ring) s.rings += o.ring;
     return s;
   }
 
@@ -62,7 +63,7 @@
   // ── 布局 ─────────────────────────────────────────────────
   var L = {};
   function layout() {
-    var topH = Math.round(H * 0.205);
+    var topH = Math.max(150, Math.min(170, Math.round(H * 0.205)));
     var btnH = 88, gap = 10, toastH = 30;
     var bottomH = toastH + gap + btnH * 2 + gap + 14;
     L = {
@@ -364,7 +365,7 @@
     var names = pillNames();
     var name = names[Math.floor(Math.random() * names.length)];
     var base = (st.w.pills.find(function (p2) { return p2.name === name; }) || {}).v || 0;
-    var gain = Math.round(base * s.mul * speedMul());
+    var gain = Math.round(base * s.mul * speedMul() * (1 + ((st.talent && st.talent.pillBoost) || 0) / 100));
     st.pills[name]--;
     st.exp = Math.max(0, st.exp + gain);
     log('【服丹】' + s.t + '：' + name + ' 药力化开，修为 +' + gain, 'gold');
@@ -383,6 +384,10 @@
     st.failStreak = 0;
     if (st.guide === 3) { st.guide = 0; seenGuide = true; }
     if (st.w.ring && st.rings > 0) st.rings--; // 斗罗：晋阶必吸一枚魂环
+    if (st.talent && st.talent.regrow && st.w.ring) {
+      st.rings++;
+      log('【魂环生长】环上年限自行增长——魂环没有离体，反而更亮了！', 'sys');
+    }
     st.realm++;
     var to = st.w.realms[st.realm];
     st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
@@ -425,29 +430,35 @@
 
   // ── 标题 / 降生 / 天赋 / 结局 ─────────────────────────────
   function drawTitle() {
-    // 顶部封面（1200×800 → 等比缩放，圆角裁切）
-    var cw = W - 24, ch = cw * 800 / 1200;
+    // 自适应：矮屏自动缩封面/压卡片，保证三个世界按钮永远在屏内
+    var bh2 = H < 720 ? 70 : 88, gap2 = 10;
+    var headerH = 64;
+    var avail = H - 8 - headerH - 30;
+    var maxCover = Math.max(110, Math.min(H * 0.32, avail - (bh2 + gap2) * 3 + gap2));
+    var ch = Math.min((W - 24) * 800 / 1200, maxCover);
+    var cw2 = Math.min(W - 24, ch * 1.5);
     if (coverImg.complete && coverImg.naturalWidth) {
       ctx.save();
-      rr(12, 8, cw, ch, 14); ctx.clip();
-      ctx.drawImage(coverImg, 12, 8, cw, ch);
+      rr((W - cw2) / 2, 8, cw2, ch, 14); ctx.clip();
+      ctx.drawImage(coverImg, (W - cw2) / 2, 8, cw2, ch);
       ctx.restore();
       ctx.strokeStyle = 'rgba(120,150,255,0.25)'; ctx.lineWidth = 1;
-      rr(12, 8, cw, ch, 14); ctx.stroke();
+      rr((W - cw2) / 2, 8, cw2, ch, 14); ctx.stroke();
     } else {
       var iw0 = Math.min(W * 0.52, 240);
       if (whaleImg.complete && whaleImg.naturalWidth) ctx.drawImage(whaleImg, (W - iw0) / 2, 16, iw0, iw0);
     }
-    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, 8 + ch + 10, 21, '#ffd27a', true);
-    txt('穿越三个世界，从婴儿修炼到证道', W / 2, 8 + ch + 42, 13, '#93a4d6');
-    var y = 8 + ch + 74;
+    var yTitle = 8 + ch + 8;
+    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, yTitle, H < 720 ? 18 : 21, '#ffd27a', true);
+    txt('穿越三个世界，从婴儿修炼到证道', W / 2, yTitle + 30, 13, '#93a4d6');
+    var y = yTitle + headerH - 10;
     D.worlds.forEach(function (w2, i) {
-      button(24, y + i * 96, W - 48, 88, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
+      button(24, y + i * (bh2 + gap2), W - 48, bh2, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
         st = { pickWorld: i };
         scene = 'birth';
       }, { hot: true });
     });
-    txt('纯单机 · 无需联网 · 点按即可游玩', W / 2, H - 30, 11, '#5f6c96');
+    txt('纯单机 · 无需联网 · 点按即可游玩', W / 2, H - 26, 11, '#5f6c96');
   }
 
   function drawBirth() {
@@ -459,8 +470,9 @@
     y += 128;
     txt('—— 选择你的出身 ——', W / 2, y, 13, '#93a4d6');
     y += 26;
+    var oh = H < 720 ? 74 : 92;
     w2.origins.forEach(function (o, i) {
-      var h2 = 92;
+      var h2 = oh;
       panel(16, y, W - 32, h2, 'rgba(28,40,80,0.9)');
       txt(o.name, 30, y + 10, 15.5, '#9fc0ff', true);
       wrap(o.desc + extraDesc(o), 12, W - 64).forEach(function (ln, j) { txt(ln, 30, y + 36 + j * 18, 12, '#a9b6dd'); });
@@ -589,7 +601,9 @@
   // ── 启动 ─────────────────────────────────────────────────
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1);
-    W = window.innerWidth; H = window.innerHeight;
+    // 竖屏游戏锁宽 460：手机全屏；桌面宽屏居中成竖列，避免元素被拉飞出屏
+    W = Math.min(window.innerWidth, 460);
+    H = window.innerHeight;
     canvas.width = W * DPR; canvas.height = H * DPR;
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
