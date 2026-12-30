@@ -1,5 +1,5 @@
-// game.js —— 《捏一捏 · 解压美食铺》v3（Canvas 竖屏，纯端内）
-// v3：点一下取帧换画面（5 阶段渐进）+ WebAudio 程序合成纯物体拟音（湿黏噗叽/酥脆咔嚓，零人声零文件）+ 果汁滴落粒子
+// game.js —— 《捏一捏 · 解压美食铺》v4（Canvas 竖屏，纯端内）
+// v4：5帧取帧画面 + WebAudio 纯物体拟音 + 图片瘦身(11.8MB→0.97MB) + 加载转圈提示 + 音频预热消延迟
 (function () {
   'use strict';
 
@@ -254,7 +254,7 @@
   }
   function addFloat(t, x, y) { floaters.push({ t: t, x: x, y: y, vy: -46, life: 0.9 }); }
 
-  function drawSquish() {
+  function drawSquish(ts) {
     var f = FOODS[st.cur];
     txt('🥐 ' + f.name, W / 2, 20, 18, '#ffd8a8', true);
     var hint = st.stage === 0 ? ' · 使劲捏！' : st.stage === 1 ? ' · 裂开了！' : st.stage === 2 ? ' · 破开了！' : ' · 马上爆了！';
@@ -269,7 +269,16 @@
     if (img && img.complete && img.naturalWidth) {
       ctx.drawImage(img, cx - iw / 2, cy - ih / 2, iw, ih);
     } else {
-      ctx.fillStyle = '#caa27a'; rr(cx - iw / 2, cy - ih / 2, iw, ih, 20); ctx.fill();
+      // 图片未到位：虚线框 + 转圈加载提示（不再显示灰块）
+      ctx.setLineDash([9, 7]);
+      ctx.strokeStyle = 'rgba(255,190,120,0.45)'; ctx.lineWidth = 2;
+      rr(cx - iw / 2, cy - ih / 2, iw, ih, 24); ctx.stroke();
+      ctx.setLineDash([]);
+      var sp = (ts || 0) / 300, sa = sp % (Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,210,122,0.9)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(cx, cy, 22, sa, sa + Math.PI * 1.3); ctx.stroke();
+      ctx.lineCap = 'butt';
+      txt('图片加载中…', cx, cy + 40, 13, '#d8b896');
     }
     // 阶段进度点（5 帧）
     for (var i = 0; i <= 4; i++) {
@@ -338,7 +347,7 @@
       st.sx += st.vx * dt;
     }
     if (scene === 'select') drawSelect();
-    else if (scene === 'squish') drawSquish();
+    else if (scene === 'squish') drawSquish(ts);
     else if (scene === 'result') drawResult();
     else if (scene === 'done') drawDone();
     // 长按连捏（限 squish 场景）
@@ -371,6 +380,8 @@
     return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
   }
   function bindInput() {
+    // 首次触摸即预热音频引擎（消掉第一声的启动延迟）
+    document.addEventListener('pointerdown', function () { ac(); }, { once: true, capture: true });
     canvas.addEventListener('pointerdown', function (e) {
       var p2 = toLocal(e);
       for (var i = hit.length - 1; i >= 0; i--) {
