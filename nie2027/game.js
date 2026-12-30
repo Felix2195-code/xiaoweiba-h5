@@ -1,16 +1,16 @@
-// game.js —— 《捏一捏 · 解压美食铺》v2（Canvas 竖屏，纯端内，音效离线打包）
-// v2：点一下取帧换画面（5 阶段渐进：完整→裂纹→破开→流心→爆开）+ 物体拟音（捏裂声/爆浆声）+ 果汁滴落粒子
+// game.js —— 《捏一捏 · 解压美食铺》v3（Canvas 竖屏，纯端内）
+// v3：点一下取帧换画面（5 阶段渐进）+ WebAudio 程序合成纯物体拟音（湿黏噗叽/酥脆咔嚓，零人声零文件）+ 果汁滴落粒子
 (function () {
   'use strict';
 
   var canvas, ctx, W, H, DPR;
   var FOODS = [
-    { id: 'bread', name: '巧克力夹心面包', burst: '巧克力夹心流出来了！', drip: '#5a3a22', drip2: '#7a4d2c' },
-    { id: 'shu', name: '烤红薯', burst: '红薯爆开流蜜了！', drip: '#ffb347', drip2: '#e89020' },
-    { id: 'duck', name: '咸鸭蛋', burst: '咸鸭蛋流油了！', drip: '#e8641e', drip2: '#c9500f' },
-    { id: 'puff', name: '酥皮泡芙', burst: '奶油炸出来了！', drip: '#fff6ea', drip2: '#f0dfc8' },
-    { id: 'leg', name: '香酥鸡腿', burst: '肉汁四溅！', drip: '#c88a4a', drip2: '#a86e33' },
-    { id: 'ice', name: '草莓冰淇淋', burst: '冰淇淋化了！', drip: '#ffb7c9', drip2: '#f291ab' },
+    { id: 'bread', name: '巧克力夹心面包', burst: '巧克力夹心流出来了！', drip: '#5a3a22', drip2: '#7a4d2c', mode: 'crisp' },
+    { id: 'shu', name: '烤红薯', burst: '红薯爆开流蜜了！', drip: '#ffb347', drip2: '#e89020', mode: 'wet' },
+    { id: 'duck', name: '咸鸭蛋', burst: '咸鸭蛋流油了！', drip: '#e8641e', drip2: '#c9500f', mode: 'wet' },
+    { id: 'puff', name: '酥皮泡芙', burst: '奶油炸出来了！', drip: '#fff6ea', drip2: '#f0dfc8', mode: 'crisp' },
+    { id: 'leg', name: '香酥鸡腿', burst: '肉汁四溅！', drip: '#c88a4a', drip2: '#a86e33', mode: 'crisp' },
+    { id: 'ice', name: '草莓冰淇淋', burst: '冰淇淋化了！', drip: '#ffb7c9', drip2: '#f291ab', mode: 'wet' },
   ];
   var TALK = {
     bread: '巧克力夹心都捏出来了，主人你还我面包！',
@@ -27,33 +27,88 @@
   var drops = [];   // 流心滴落粒子
   var pressing = false;
   var lastSquish = 0;
-  var sfxPool = {};
   var pendingTalk = null;
 
-  // ── 音效：只留物体拟音（捏裂 squeeze / 爆浆 burst），人物拟声已移除 ──
-  function say(key) {
+  // ── 物体拟音引擎 v3：WebAudio 程序合成，纯捏物声，零人声零音频文件 ──
+  // 湿黏=噪声带通扫频（噗叽），酥脆=高频噪声颗粒（咔嚓），弹性=正弦扫频（duang）
+  var AC = null, NOISE = null;
+  function ac() {
     try {
-      var a = new Audio('sfx/' + key + '.mp3');
-      a.volume = 0.92;
-      var p = a.play();
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
+      if (!window.AudioContext && !window.webkitAudioContext) return null;
+      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      return AC;
+    } catch (e) { return null; }
   }
-  function preload() {
-    FOODS.forEach(function (f) {
-      ['squeeze_' + f.id, 'burst_' + f.id].forEach(function (k) {
-        try {
-          var a = new Audio('sfx/' + k + '.mp3');
-          a.preload = 'auto'; a.volume = 0.92;
-          sfxPool[k] = a;
-        } catch (e) {}
-      });
-    });
+  function noiseBuf(a) {
+    if (NOISE) return NOISE;
+    var len = Math.floor(a.sampleRate * 1.2), b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    NOISE = b; return b;
   }
-  function play(key) {
-    var a = sfxPool[key];
-    if (!a) { say(key); return; }
-    try { a.currentTime = 0; a.volume = 0.92; var p = a.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  function squelch(a, t0, f1, f2, dur, gain, q) { // 湿黏「噗叽」：噪声→带通扫频→包络
+    var src = a.createBufferSource(); src.buffer = noiseBuf(a);
+    var bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 2.5;
+    bp.frequency.setValueAtTime(f1, t0);
+    bp.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    var g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(bp); bp.connect(g); g.connect(a.destination);
+    src.start(t0); src.stop(t0 + dur + 0.05);
+  }
+  function crunchTick(a, t0, f, dur, gain) { // 酥脆「咔」：高频短噪声颗粒
+    var src = a.createBufferSource(); src.buffer = noiseBuf(a);
+    var hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = f;
+    var g = a.createGain();
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(hp); hp.connect(g); g.connect(a.destination);
+    src.start(t0); src.stop(t0 + dur + 0.02);
+  }
+  function bloop(a, t0, f1, f2, dur, gain) { // 弹性「duang」：正弦扫频
+    var o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f1, t0);
+    o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  // 每样食材的音色：mode 湿黏(wet)/酥脆(crisp)，f 主频段
+  function squishSfx(f, stage) {
+    var a = ac(); if (!a) return;
+    var t0 = a.currentTime;
+    var wet = f.mode === 'wet';
+    bloop(a, t0, 240 - stage * 30, 90, 0.14, 0.14); // 按压弹性，越捏越低沉
+    if (wet) {
+      squelch(a, t0 + 0.01, 700 + stage * 120, 220 - stage * 30, 0.16 + stage * 0.05, 0.30, 2.0);
+      squelch(a, t0 + 0.07, 500, 160, 0.12, 0.16, 3.0); // 拖尾的黏
+    } else {
+      var n = 2 + Math.floor(Math.random() * 2) + stage;
+      for (var i = 0; i < n; i++) {
+        crunchTick(a, t0 + 0.01 + i * (0.03 + Math.random() * 0.045), 1400 + Math.random() * 1600, 0.035, 0.22);
+      }
+      squelch(a, t0 + 0.05, 900, 300, 0.10, 0.12, 2.5); // 酥皮下的一点馅声
+    }
+  }
+  function burstSfx(f) {
+    var a = ac(); if (!a) return;
+    var t0 = a.currentTime;
+    var wet = f.mode === 'wet';
+    bloop(a, t0, 170, 45, 0.22, 0.35);            // 爆开低频「砰」
+    squelch(a, t0 + 0.02, 950, 160, 0.42, 0.42, 1.8); // 大团内馅涌出
+    if (wet) {
+      squelch(a, t0 + 0.12, 600, 140, 0.30, 0.24, 2.2);
+      squelch(a, t0 + 0.24, 420, 120, 0.26, 0.16, 2.6); // 滴落
+    } else {
+      for (var i = 0; i < 7; i++) {
+        crunchTick(a, t0 + 0.02 + i * (0.028 + Math.random() * 0.05), 1200 + Math.random() * 2200, 0.04, 0.26);
+      }
+      squelch(a, t0 + 0.18, 700, 200, 0.24, 0.18, 2.2);
+    }
   }
 
   function rank() {
@@ -162,7 +217,7 @@
       return;
     }
     st.stage = st.taps; // 1→s1 裂纹, 2→s2 破开, 3→s3 流心
-    play('squeeze_' + f.id);
+    squishSfx(f, st.stage);
     spawnDrops(f, st.stage);
     addFloat('咔' + ['咔','嚓','嚓!'][Math.min(2, st.taps - 1)], W / 2 + (Math.random() - 0.5) * 120, H * 0.40 - 40);
   }
@@ -182,7 +237,7 @@
   }
   function burst() {
     var f = FOODS[st.cur];
-    play('burst_' + f.id);
+    burstSfx(f);
     st.burst[st.cur] = true;
     scene = 'result';
     pendingTalk = { id: st.cur, text: TALK[f.id], burstText: f.burst };
@@ -346,7 +401,6 @@
     bindInput();
     st = newState();
     loadImgs();
-    preload();
     requestAnimationFrame(frame);
   });
 })();
