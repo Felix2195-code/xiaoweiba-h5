@@ -1,0 +1,523 @@
+// game.js —— 《小尾巴 · 修炼模拟器》引擎 v1（Canvas 竖屏，纯端内，无外部请求）
+// 2026-12-30 小W 实现。设计稿：素材题材包.md v2（小尾巴）。合规：无自由文本输入、无外链、按钮热区≥88。
+(function () {
+  'use strict';
+
+  var D = window.GAME_DATA;
+  var canvas, ctx, W, H, DPR;
+  var whaleImg = new Image();
+  whaleImg.src = 'whale.png';
+
+  // ── 游戏状态 ─────────────────────────────────────────────
+  var scene = 'title'; // title | birth | talent | main | ending
+  var st = null;       // 运行时状态
+  var hit = [];        // 本帧可点区域
+  var wheel = null;    // 转盘覆盖层
+  var toast = null;    // 结果弹字
+  var modal = null;    // 事件弹窗
+  var logScroll = 0;   // 日志滚动偏移（0=贴底）
+  var dragY = null;
+  var shake = 0;
+
+  function newState(worldIdx, originIdx) {
+    var w = D.worlds[worldIdx];
+    var o = w.origins[originIdx];
+    var pills = {};
+    var s = {
+      wi: worldIdx, w: w, o: o,
+      talent: null, talentDrawn: false,
+      pills: pills, exp: 0, realm: 0,
+      age: 0, round: 0, failStreak: 0,
+      log: [], evQueue: shuffle(w.events.slice()),
+    };
+    (w.initialPills.slice()).forEach(function (n) { pills[n] = (pills[n] || 0) + 1; });
+    if (o.pill) pills[o.pill] = (pills[o.pill] || 0) + 1;
+    if (o.expPct) s.exp = Math.round(w.costs[0] * o.expPct / 100);
+    return s;
+  }
+
+  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function year() { return st.w.yearStart + st.age; }
+  function cost() { return st.w.costs[st.realm]; }
+  function speedMul() { return 1 + ((st.talent && st.talent.speed) || 0) / 100 + ((st.o && st.o.speed) || 0) / 100; }
+  function brkBonus() { return ((st.talent && st.talent.brk) || 0) / 100; }
+  function pillNames() { return Object.keys(st.pills).filter(function (k) { return st.pills[k] > 0; }); }
+
+  function log(text, color) {
+    st.log.push({ t: text, c: color || '#dfe7ff' });
+    if (st.log.length > 120) st.log.shift();
+    logScroll = 0;
+  }
+
+  // ── 布局 ─────────────────────────────────────────────────
+  var L = {};
+  function layout() {
+    var topH = Math.round(H * 0.205);
+    var btnH = 88, gap = 10, toastH = 30;
+    var bottomH = toastH + gap + btnH * 2 + gap + 14;
+    L = {
+      topH: topH, bottomH: bottomH,
+      logY: topH + 6, logH: H - topH - bottomH - 14,
+      pad: 12,
+      btnW: Math.floor((W - 36) / 2),
+    };
+  }
+
+  // ── 工具绘制 ─────────────────────────────────────────────
+  function rr(x, y, w2, h2, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w2, y, x + w2, y + h2, r);
+    ctx.arcTo(x + w2, y + h2, x, y + h2, r);
+    ctx.arcTo(x, y + h2, x, y, r);
+    ctx.arcTo(x, y, x + w2, y, r);
+    ctx.closePath();
+  }
+  function panel(x, y, w2, h2, fill) {
+    ctx.fillStyle = fill || 'rgba(24,34,66,0.72)';
+    rr(x, y, w2, h2, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,150,255,0.16)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  function txt(s, x, y, size, color, bold, maxW) {
+    ctx.font = (bold ? 'bold ' : '') + size + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = color; ctx.textBaseline = 'top';
+    if (maxW) { ctx.fillText(s, x, y, maxW); } else { ctx.fillText(s, x, y); }
+  }
+  function wrap(s, size, maxW) {
+    ctx.font = size + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    var lines = [], line = '';
+    for (var i = 0; i < s.length; i++) {
+      var t = line + s[i];
+      if (ctx.measureText(t).width > maxW) { lines.push(line); line = s[i]; } else line = t;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function button(x, y, w2, h2, label, sub, cb, opts) {
+    opts = opts || {};
+    ctx.fillStyle = opts.disabled ? 'rgba(70,80,110,0.5)' : (opts.hot ? 'rgba(90,130,255,0.30)' : 'rgba(40,56,105,0.85)');
+    rr(x, y, w2, h2, 12); ctx.fill();
+    ctx.strokeStyle = opts.disabled ? 'rgba(120,130,160,0.3)' : 'rgba(140,170,255,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
+    txt(label, x + w2 / 2, y + (sub ? h2 * 0.20 : h2 * 0.32), 18, opts.disabled ? '#8b93b5' : '#eef3ff', true);
+    if (sub) txt(sub, x + w2 / 2, y + h2 * 0.55, 11.5, '#93a4d6', false);
+    if (!opts.disabled) hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
+  }
+
+  // ── 顶部数值面板 ─────────────────────────────────────────
+  function drawTop() {
+    var p = L.pad, y = 6;
+    panel(p, y, W - p * 2, L.topH - 12);
+    var w2 = W - p * 2 - 20;
+    txt(st.w.icon + ' ' + st.w.name, p + 12, y + 10, 15, '#ffd27a', true);
+    txt('第 ' + st.round + ' 回合', W - p - 12 - ctx.measureText('第 999 回合').width, y + 12, 12.5, '#93a4d6');
+    var boxW = Math.floor(w2 / 3) - 6;
+    var labels = [['境界', st.w.realms[st.realm]], ['年龄', st.age + ' 岁'], ['时间点', st.w.era + ' ' + year() + ' 年']];
+    for (var i = 0; i < 3; i++) {
+      var bx = p + 10 + i * (boxW + 9);
+      ctx.fillStyle = 'rgba(16,24,52,0.85)'; rr(bx, y + 34, boxW, 42, 9); ctx.fill();
+      txt(labels[i][0], bx + boxW / 2, y + 38, 10.5, '#7f90c0', false, boxW - 6);
+      txt(labels[i][1], bx + boxW / 2, y + 52, 14, '#eef3ff', true, boxW - 4);
+    }
+    // 修为进度条
+    var by = y + 84, bw = w2 - 4, pct = Math.min(1, st.exp / cost());
+    ctx.fillStyle = 'rgba(16,24,52,0.9)'; rr(p + 10, by, bw, 14, 7); ctx.fill();
+    var g = ctx.createLinearGradient(p + 10, 0, p + 10 + bw * pct, 0);
+    g.addColorStop(0, '#4f7dff'); g.addColorStop(1, '#9f6bff');
+    if (pct > 0.02) { ctx.fillStyle = g; rr(p + 10, by, Math.max(8, bw * pct), 14, 7); ctx.fill(); }
+    txt('修为 ' + st.exp + ' / ' + cost() + (pct >= 1 ? '  ✨圆满，可突破！' : ''), p + 12, by + 2, 11, '#c6d2ff');
+    // chips
+    var chipY = by + 22, cx = p + 10;
+    var chips = ['身份: ' + st.o.name, '天赋: ' + (st.talent ? st.talent.r + ' ' + st.talent.name : '待判定')];
+    pillNames().forEach(function (n) { chips.push(n + ' ×' + st.pills[n]); });
+    chips.forEach(function (c) {
+      ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+      var cw = Math.min(ctx.measureText(c).width + 14, W - p * 2 - cx - p - 10);
+      if (cw < 30) return;
+      ctx.fillStyle = 'rgba(30,44,88,0.9)'; rr(cx, chipY, cw, 20, 10); ctx.fill();
+      txt(c, cx + 7, chipY + 4.5, 11, '#a9baff', false, cw - 10);
+      cx += cw + 7;
+    });
+  }
+
+  // ── 日志面板 ─────────────────────────────────────────────
+  var LOGC = { sys: '#6fd3ff', story: '#e8ecff', good: '#ffe08a', bad: '#ff9aa5', gold: '#ffd27a' };
+  function drawLog() {
+    var p = L.pad, x = p, y = L.logY, w2 = W - p * 2, h2 = L.logH;
+    panel(x, y, w2, h2);
+    ctx.save();
+    rr(x, y, w2, h2, 12); ctx.clip();
+    var size = 13, lineH = 20, maxW = w2 - 24;
+    // 组装所有行（从底往上排）
+    var rows = [];
+    st.log.forEach(function (e) {
+      wrap(e.t, size, maxW).forEach(function (ln, i) { rows.push({ t: ln, c: e.c, first: i === 0 }); });
+      rows.push({ gap: true });
+    });
+    var totalH = rows.length * lineH;
+    var innerH = h2 - 20;
+    var off = Math.max(0, Math.min(logScroll, Math.max(0, totalH - innerH)));
+    var baseY = y + 10 - off + (totalH - innerH > 0 ? 0 : 0);
+    var startY = y + 10 + Math.max(0, innerH - totalH);
+    var yy = startY - off;
+    rows.forEach(function (r) {
+      if (r.gap) { yy += lineH * 0.4; return; }
+      if (yy > y - lineH && yy < y + h2) txt(r.t, x + 12, yy, size, r.c, false, maxW);
+      yy += lineH;
+    });
+    ctx.restore();
+    // 新消息提示角标
+    if (off < totalH - innerH - 8) {
+      ctx.fillStyle = 'rgba(111,211,255,0.9)';
+      ctx.beginPath(); ctx.arc(x + w2 - 14, y + 14, 4, 0, 7); ctx.fill();
+    }
+    hit.push({ x: x, y: y, w: w2, h: h2, scroll: true });
+  }
+
+  // ── 主场景 ───────────────────────────────────────────────
+  function drawMain() {
+    drawTop();
+    drawLog();
+    var bh = 88, gap = 10;
+    var by = H - L.bottomH + 24;
+    var bw = L.btnW, x1 = 12, x2 = 12 + bw + 12;
+    var noPill = pillNames().length === 0;
+    var full = st.exp >= cost();
+    var last = st.realm >= st.w.costs.length - 0 && st.realm === st.w.realms.length - 1;
+    button(x1, by, bw, bh, '苦修', '稳步提升修为', function () { spin('kuxiu'); });
+    button(x2, by, bw, bh, '历练', '奇遇 / 贵人 / 意外', function () { spin('lianli'); });
+    button(x1, by + bh + gap, bw, bh, '服丹', noPill ? '没有丹药了，历练可能捡到' : '消耗丹药涨修为', function () { spin('fudan'); }, { disabled: noPill });
+    button(x2, by + bh + gap, bw, bh, '突破', full ? '冲击【' + st.w.realms[st.realm + 1] + '】！' : '修为未圆满', function () { spin('tupo'); }, { disabled: !full, hot: full });
+    // 结果弹字条
+    if (toast) {
+      var tw = ctx.measureText(toast.t).width + 40;
+      var tx = Math.max(12, Math.min(W - tw - 12, (W - tw) / 2));
+      ctx.fillStyle = 'rgba(255,210,122,0.14)'; rr(tx, by - 30, Math.max(tw, 180), 26, 13); ctx.fill();
+      txt(toast.t, W / 2, by - 26, 14, '#ffd27a', true);
+    }
+  }
+
+  // ── 转盘 ─────────────────────────────────────────────────
+  function pickWeighted(slices) {
+    var total = 0; slices.forEach(function (s) { total += s.w; });
+    var r = Math.random() * total;
+    for (var i = 0; i < slices.length; i++) { r -= slices[i].w; if (r <= 0) return i; }
+    return slices.length - 1;
+  }
+  function buildTupoSlices() {
+    var chance = 0.66 + brkBonus() + (st.failStreak >= 2 ? 0.15 : 0);
+    var big = 6;
+    var ok = Math.round(Math.max(0.12, chance - big / 100) * 100);
+    var fail = Math.max(4, 100 - big - ok);
+    return [
+      { t: '⚡ 大成功', brk: 'big', w: big },
+      { t: '⚡ 突破成功', brk: 'ok', w: ok },
+      { t: '💥 突破失败', brk: 'fail', w: fail },
+    ];
+  }
+  function spin(kind) {
+    var slices;
+    if (kind === 'kuxiu') slices = D.wheels.kuxiu.slices;
+    else if (kind === 'lianli') slices = D.wheels.lianli.slices;
+    else if (kind === 'fudan') slices = D.wheels.fudan.slices;
+    else slices = buildTupoSlices();
+    var idx = pickWeighted(slices);
+    wheel = { kind: kind, slices: slices, idx: idx, a0: Math.random() * 6.28, start: performance.now(), dur: 2000, done: false };
+  }
+  function drawWheel(ts) {
+    var r = Math.min(W, H) * 0.36, cx = W / 2, cy = H * 0.46;
+    ctx.fillStyle = 'rgba(4,8,22,0.78)'; ctx.fillRect(0, 0, W, H);
+    var t = Math.min(1, (ts - wheel.start) / wheel.dur);
+    var ease = 1 - Math.pow(1 - t, 3);
+    var slices = wheel.slices, n = slices.length;
+    var seg = Math.PI * 2 / n;
+    // 让命中的格子最终停在正上方：angle = -PI/2 - idx*seg - seg/2
+    var target = -Math.PI / 2 - wheel.idx * seg - seg / 2;
+    var ang = wheel.a0 + (target + Math.PI * 6 - wheel.a0) * ease;
+    var colors = ['#5a3ba8', '#2c4fb8', '#7a2f8f', '#264a9e', '#8a4a2f', '#2f6a52', '#5a2f4a'];
+    var labelR = r * 0.62;
+    for (var i = 0; i < n; i++) {
+      var a0 = ang + i * seg, a1 = a0 + seg;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0, a1); ctx.closePath();
+      ctx.fillStyle = colors[i % colors.length]; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,215,130,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+      var mid = a0 + seg / 2;
+      ctx.save();
+      ctx.translate(cx + Math.cos(mid) * labelR, cy + Math.sin(mid) * labelR);
+      ctx.rotate(mid + Math.PI / 2);
+      txt(slices[i].t, 0, -9, 13, '#fff', true, r * 0.9);
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.16, 0, 7);
+    ctx.fillStyle = '#101830'; ctx.fill();
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.stroke();
+    // 指针（正上方）
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r - 14); ctx.lineTo(cx - 10, cy - r + 8); ctx.lineTo(cx + 10, cy - r + 8);
+    ctx.closePath(); ctx.fillStyle = '#ffd27a'; ctx.fill();
+    txt('点击任意处可跳过', W / 2, cy + r + 16, 12, '#8fa3d9', false);
+    if (t >= 1) finishWheel();
+  }
+  function finishWheel() {
+    var s = wheel.slices[wheel.idx], kind = wheel.kind;
+    wheel = null;
+    if (kind === 'fudan') { applyFudan(s); return; }
+    if (kind === 'tupo') { applyBreak(s); return; }
+    // 苦修 / 历练
+    if (s.ev) { openEvent(); return; }
+    var gain = Math.round(cost() * s.p / 100 * speedMul());
+    st.exp = Math.max(0, st.exp + gain);
+    if (s.pill) giveRandomPill();
+    var tag = kind === 'kuxiu' ? '苦修' : '历练';
+    afterAction('【' + tag + '】' + s.t, gain, s.p < 0);
+  }
+  function afterAction(logText, gain, bad) {
+    log(logText + (gain ? '（修为 ' + (gain > 0 ? '+' : '') + gain + '）' : ''), bad ? 'bad' : 'gold');
+    bump();
+  }
+  function bump() {
+    st.round++;
+    st.age += st.age < 6 ? 3 : 1;
+    if (st.age < 6) log('【幼年】' + st.w.childLines[Math.floor(Math.random() * st.w.childLines.length)], 'story');
+    checkFull();
+  }
+  function checkFull() {
+    if (st.exp >= cost() && st.realm < st.w.realms.length - 1) {
+      log('【小尾巴系统】✨ 修为已至圆满！可以冲击【' + st.w.realms[st.realm + 1] + '】了！', 'sys');
+    }
+  }
+  function giveRandomPill() {
+    var pool = st.w.pills.filter(function (p2) { return p2.v <= 400; });
+    var p2 = pool[Math.floor(Math.random() * pool.length)];
+    st.pills[p2.name] = (st.pills[p2.name] || 0) + 1;
+    log('【收获】' + p2.name + ' ×1', 'good');
+  }
+  function applyFudan(s) {
+    var names = pillNames();
+    var name = names[Math.floor(Math.random() * names.length)];
+    var base = (st.w.pills.find(function (p2) { return p2.name === name; }) || {}).v || 0;
+    var gain = Math.round(base * s.mul * speedMul());
+    st.pills[name]--;
+    st.exp = Math.max(0, st.exp + gain);
+    log('【服丹】' + s.t + '：' + name + ' 药力化开，修为 +' + gain, 'gold');
+    bump();
+  }
+  function applyBreak(s) {
+    var from = st.w.realms[st.realm];
+    if (s.brk === 'fail') {
+      st.exp = Math.floor(st.exp / 2);
+      st.failStreak++;
+      log('【突破】💥 ' + s.t + '！气血翻涌，修为折损过半。', 'bad');
+      if (st.failStreak >= 2) log('【小尾巴系统】别灰心嘛～再试一次，本系统偷偷给你加了把劲（成功率↑）', 'sys');
+      afterAction('', 0, true);
+      return;
+    }
+    st.failStreak = 0;
+    st.realm++;
+    var to = st.w.realms[st.realm];
+    st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
+    log((s.brk === 'big' ? '【突破】⚡⚡ 天地异象！大成功！' : '【突破】⚡ 水到渠成！') + ' 晋入【' + to + '】！', 'gold');
+    if (st.realm >= st.w.realms.length - 1) { endGame(true); return; }
+    bump();
+  }
+
+  // ── 事件弹窗 ─────────────────────────────────────────────
+  function openEvent() {
+    if (!st.evQueue.length) st.evQueue = shuffle(st.w.events.slice());
+    modal = st.evQueue.shift();
+  }
+  function drawModal() {
+    var m = modal;
+    ctx.fillStyle = 'rgba(4,8,22,0.8)'; ctx.fillRect(0, 0, W, H);
+    var w2 = W - 48, x = 24, y = H * 0.30, h2 = 250;
+    panel(x, y, w2, h2, 'rgba(22,32,64,0.97)');
+    txt('🎲 ' + m.title, x + 16, y + 16, 16, '#ffd27a', true, w2 - 32);
+    var rows = wrap(m.text, 13.5, w2 - 32);
+    rows.forEach(function (ln, i) { txt(ln, x + 16, y + 48 + i * 20, 13.5, '#dfe7ff'); });
+    var bh = 62, by = y + h2 - bh * 2 - 18;
+    m.choices.forEach(function (c, i) {
+      button(x + 16, by + i * (bh + 10), w2 - 32, bh, c.label, '', function () { resolveEvent(c); }, { hot: i === 0 });
+    });
+  }
+  function resolveEvent(c) {
+    var m = modal; modal = null;
+    var gain = 0;
+    if (c.expPct) {
+      gain = Math.round(cost() * c.expPct / 100 * speedMul());
+      st.exp = Math.max(0, st.exp + gain);
+    }
+    if (c.pill) { st.pills[c.pill] = (st.pills[c.pill] || 0) + 1; log('【收获】' + c.pill + ' ×1', 'good'); }
+    log('【' + m.title.replace(' · ', '·') + '】你选择了「' + c.label + '」。', 'story');
+    afterAction('', gain, false);
+  }
+
+  // ── 标题 / 降生 / 天赋 / 结局 ─────────────────────────────
+  function drawTitle() {
+    var iw = Math.min(W * 0.52, 240), ih = iw;
+    if (whaleImg.complete && whaleImg.naturalWidth) {
+      ctx.drawImage(whaleImg, (W - iw) / 2, H * 0.10, iw, ih);
+    }
+    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, H * 0.10 + ih + 14, 21, '#ffd27a', true);
+    txt('穿越三个世界，从婴儿修炼到证道', W / 2, H * 0.10 + ih + 46, 13, '#93a4d6');
+    var y = H * 0.10 + ih + 84;
+    D.worlds.forEach(function (w2, i) {
+      button(24, y + i * 96, W - 48, 88, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
+        st = { pickWorld: i };
+        scene = 'birth';
+      }, { hot: true });
+    });
+    txt('纯单机 · 无需联网 · 点按即可游玩', W / 2, H - 30, 11, '#5f6c96');
+  }
+
+  function drawBirth() {
+    var w2 = D.worlds[st.pickWorld];
+    txt('🌙 你穿越了 · ' + w2.icon + ' ' + w2.name, W / 2, 20, 18, '#ffd27a', true);
+    var y = 58;
+    panel(12, y, W - 24, 110);
+    wrap(w2.birthText, 13.5, W - 48).forEach(function (ln, i) { txt(ln, 24, y + 12 + i * 20, 13.5, '#dfe7ff'); });
+    y += 128;
+    txt('—— 选择你的出身 ——', W / 2, y, 13, '#93a4d6');
+    y += 26;
+    w2.origins.forEach(function (o, i) {
+      var h2 = 92;
+      panel(16, y, W - 32, h2, 'rgba(28,40,80,0.9)');
+      txt(o.name, 30, y + 10, 15.5, '#9fc0ff', true);
+      wrap(o.desc + extraDesc(o), 12, W - 64).forEach(function (ln, j) { txt(ln, 30, y + 36 + j * 18, 12, '#a9b6dd'); });
+      hit.push({ x: 16, y: y, w: W - 32, h: h2, cb: function () { chooseOrigin(i); } });
+      y += h2 + 12;
+    });
+  }
+  function extraDesc(o) {
+    var s = [];
+    if (o.speed) s.push('修炼速度 +' + o.speed + '%');
+    if (o.expPct) s.push('起始修为 +' + o.expPct + '%');
+    if (o.pill) s.push('初始「' + o.pill + '」×1');
+    return s.length ? '（' + s.join('，') + '）' : '';
+  }
+  function chooseOrigin(i) {
+    var wi = st.pickWorld;
+    st = newState(wi, i);
+    log(st.w.birthText, 'story');
+    log('【出身】' + st.o.name + ' —— ' + st.o.desc + extraDesc(st.o), 'gold');
+    log('【小尾巴系统】宿主你好，本系统已上线～ 正在判定天赋……', 'sys');
+    scene = 'talent';
+  }
+
+  function drawTalent() {
+    drawTop();
+    var y = L.logY + 24;
+    panel(12, y, W - 24, 150);
+    txt('🔮 天赋判定中……', 28, y + 16, 16, '#c6d2ff', true);
+    txt('小尾巴系统正在翻找你的命格档案……', 28, y + 44, 12.5, '#8fa3d9');
+    if (!st._talentScheduled) { // 只排定一次，避免每帧重复触发
+      st._talentScheduled = true;
+      var pool = st.w.talents;
+      var firstSSR = Math.random() < 0.25; // 首抽加权
+      var t;
+      if (firstSSR) {
+        var ssr = pool.filter(function (x) { return x.r === 'SSR'; });
+        t = ssr[Math.floor(Math.random() * ssr.length)];
+      } else {
+        t = pool[pickWeighted(pool)];
+      }
+      st.talent = t;
+      setTimeout(function () {
+        if (scene !== 'talent') return;
+        log('【初始天赋】' + t.r + ' · ' + t.name + ' —— 修炼速度 +' + t.speed + '%' + (t.brk ? '，突破成功率 +' + t.brk + '%' : ''), t.r === 'SSR' ? 'gold' : t.r === 'SR' ? 'good' : 'story');
+        log('【小尾巴系统】才 0 岁，先慢慢长大吧。点下面的按钮开始修炼，会先转个盘再出结果喵～修为满了记得去突破！', 'sys');
+        scene = 'main';
+      }, 1100);
+    }
+  }
+
+  function endGame() {
+    scene = 'ending';
+  }
+  function drawEnding() {
+    ctx.fillStyle = 'rgba(6,10,26,0.96)'; ctx.fillRect(0, 0, W, H);
+    var finalRealm = st.w.realms[st.realm];
+    var title = st.round <= 40 ? '天命证道者' : st.round <= 70 ? '一世证道' : '大器晚成';
+    if (whaleImg.complete && whaleImg.naturalWidth) {
+      var iw = 110; ctx.drawImage(whaleImg, (W - iw) / 2, 26, iw, iw);
+    }
+    txt('🏆 证道成功', W / 2, 148, 24, '#ffd27a', true);
+    txt(finalRealm + ' · ' + title, W / 2, 186, 17, '#9fc0ff', true);
+    var y = 226;
+    panel(24, y, W - 48, 190);
+    var rows = [
+      ['世界', st.w.name], ['最终境界', finalRealm], ['天赋', st.talent.r + ' ' + st.talent.name],
+      ['出身', st.o.name], ['总回合', st.round + ' 回合'], ['享年', st.age + ' 岁'],
+    ];
+    rows.forEach(function (r, i) {
+      txt(r[0], 40, y + 14 + i * 28, 12.5, '#7f90c0');
+      txt(String(r[1]), 150, y + 12 + i * 28, 14, '#eef3ff', true, W - 190);
+    });
+    txt('长按或截图，晒出你的证道战绩！', W / 2, y + 204, 13, '#ffd27a', true);
+    button(24, H - 110, W - 48, 88, '再修一世', '换个世界 / 换个出身', function () { scene = 'title'; st = null; }, { hot: true });
+  }
+
+  // ── 主循环 ───────────────────────────────────────────────
+  function frame(ts) {
+    hit = [];
+    ctx.clearRect(0, 0, W, H);
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0a1026'); g.addColorStop(1, '#131b3a');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (scene === 'title') drawTitle();
+    else if (scene === 'birth') drawBirth();
+    else if (scene === 'talent') drawTalent();
+    else if (scene === 'main') drawMain();
+    else if (scene === 'ending') drawEnding();
+    if (wheel) drawWheel(ts);
+    else if (modal) drawModal();
+    if (shake > 0) shake -= 1;
+    requestAnimationFrame(frame);
+  }
+
+  // ── 输入 ─────────────────────────────────────────────────
+  function toLocal(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
+  }
+  function bindInput() { // canvas 在 window load 后才存在，绑定必须延后（否则顶层即崩）
+    canvas.addEventListener('pointerdown', function (e) {
+      var p2 = toLocal(e);
+      if (wheel) { wheel = null; finishWheel(); return; } // 跳过转盘
+      for (var i = hit.length - 1; i >= 0; i--) {
+        var h2 = hit[i];
+        if (p2.x >= h2.x && p2.x <= h2.x + h2.w && p2.y >= h2.y && p2.y <= h2.y + h2.h) {
+          if (h2.cb) h2.cb();
+          return;
+        }
+      }
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (e.buttons !== 1 || scene !== 'main') return;
+      var p2 = toLocal(e);
+      var inLog = hit.find(function (h2) { return h2.scroll; });
+      if (!inLog) return;
+      if (p2.y >= inLog.y && p2.y <= inLog.y + inLog.h) {
+        if (dragY !== null) { logScroll += dragY - p2.y; }
+        dragY = p2.y;
+      }
+    });
+    canvas.addEventListener('pointerup', function () { dragY = null; });
+  }
+
+  // ── 启动 ─────────────────────────────────────────────────
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    layout();
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('load', function () {
+    canvas = document.getElementById('game');
+    ctx = canvas.getContext('2d');
+    resize();
+    bindInput();
+    requestAnimationFrame(frame);
+  });
+})();
