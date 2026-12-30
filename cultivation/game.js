@@ -121,7 +121,7 @@
   // ── 布局 ─────────────────────────────────────────────────
   var L = {};
   function layout() {
-    var topH = Math.max(150, Math.min(170, Math.round(H * 0.205)));
+    var topH = Math.max(190, Math.min(212, Math.round(H * 0.205) + 38)); // v1.6：容纳战力行 + chips 不溢出
     var btnH = 88, gap = 10, toastH = 30;
     var bottomH = toastH + gap + btnH * 2 + gap + 14;
     L = {
@@ -657,38 +657,73 @@
   function chooseOrigin(i) {
     var wi = st.pickWorld;
     st = newState(wi, i);
+    st._talentPhase = 0; // 抽卡阶段：0=悬念 1=揭晓
+    st.talent = pickTalent();
     log(st.w.birthText, 'story');
     log('【出身】' + st.o.name + ' —— ' + st.o.desc + extraDesc(st.o), 'gold');
     log('【小尾巴系统】宿主你好，本系统已上线～ 正在判定天赋……', 'sys');
     scene = 'talent';
   }
+  function pickTalent() {
+    var pool = st.w.talents;
+    if (Math.random() < 0.25) { // 首抽加权：25% 直出 SSR
+      var ssr = pool.filter(function (x) { return x.r === 'SSR'; });
+      return ssr[Math.floor(Math.random() * ssr.length)];
+    }
+    return pool[pickWeighted(pool)];
+  }
 
   function drawTalent() {
-    drawTop();
-    var y = L.logY + 24;
-    panel(12, y, W - 24, 150);
-    txt('🔮 天赋判定中……', 28, y + 16, 16, '#c6d2ff', true);
-    txt('小尾巴系统正在翻找你的命格档案……', 28, y + 44, 12.5, '#8fa3d9');
-    if (!st._talentScheduled) { // 只排定一次，避免每帧重复触发
-      st._talentScheduled = true;
-      var pool = st.w.talents;
-      var firstSSR = Math.random() < 0.25; // 首抽加权
-      var t;
-      if (firstSSR) {
-        var ssr = pool.filter(function (x) { return x.r === 'SSR'; });
-        t = ssr[Math.floor(Math.random() * ssr.length)];
-      } else {
-        t = pool[pickWeighted(pool)];
-      }
-      st.talent = t;
-      setTimeout(function () {
-        if (scene !== 'talent') return;
-        log('【初始天赋】' + t.r + ' · ' + t.name + ' —— 修炼速度 +' + t.speed + '%' + (t.brk ? '，突破成功率 +' + t.brk + '%' : ''), t.r === 'SSR' ? 'gold' : t.r === 'SR' ? 'good' : 'story');
-        if (t.r === 'SSR') say('talen_ssr');
+    // 全屏抽卡界面（v1.6）：点开命格档案 → 翻卡揭晓 → 携带天赋入场
+    ctx.fillStyle = 'rgba(6,10,26,0.97)'; ctx.fillRect(0, 0, W, H);
+    var ph = st._talentPhase || 0;
+    if (ph === 0) {
+      // 悬念期：呼吸的金球
+      var tt = performance.now() / 1000;
+      var pulse = 0.5 + 0.5 * Math.sin(tt * 2.4);
+      var r0 = 66 + pulse * 12;
+      var cx = W / 2, cy = H * 0.36;
+      var g = ctx.createRadialGradient(cx, cy, 10, cx, cy, r0 * 1.7);
+      g.addColorStop(0, 'rgba(255,210,122,0.8)');
+      g.addColorStop(1, 'rgba(159,107,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r0 * 1.7, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, r0, 0, 7);
+      ctx.fillStyle = '#1a2450'; ctx.fill();
+      ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.stroke();
+      txt('🔮', cx, cy - 26, 42, '#ffe8c8', true);
+      txt('小尾巴系统正在翻找你的命格档案……', W / 2, cy + r0 + 26, 13.5, '#8fa3d9');
+      txt('👇 点击金球，翻开你的初始天赋', W / 2, cy + r0 + 54, 14.5, '#ffd27a', true);
+      txt('首抽有 25% 概率直出 SSR', W / 2, cy + r0 + 80, 11, '#5f6c96');
+      hit.push({ x: 0, y: 0, w: W, h: H, cb: function () {
+        if ((st._talentPhase || 0) !== 0) return;
+        st._talentPhase = 1;
+        if (!st.talent) st.talent = pickTalent();
+        if (st.talent.r === 'SSR') { say('talen_ssr'); addFlash('rgba(255,215,130,0.55)'); addShake(10); }
+        else { SFX.coin(); addFlash('rgba(159,107,255,0.35)'); }
+      } });
+    } else {
+      // 揭晓期：天赋卡
+      var t = st.talent;
+      var col = t.r === 'SSR' ? '#ffd27a' : t.r === 'SR' ? '#c79fff' : '#9fc0ff';
+      var cw = W - 56, cx0 = 28, cy0 = H * 0.22, chh = 246;
+      panel(cx0, cy0, cw, chh, 'rgba(22,32,64,0.97)');
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+      rr(cx0, cy0, cw, chh, 12); ctx.stroke();
+      txt('✦ 初始天赋 ✦', W / 2, cy0 + 16, 12.5, '#8fa3d9');
+      txt(t.r, W / 2, cy0 + 40, 36, col, true);
+      txt(t.name, W / 2, cy0 + 96, 20, '#ffe8c8', true, cw - 32);
+      var lines = [];
+      if (t.speed) lines.push('修炼速度 +' + t.speed + '%');
+      if (t.brk) lines.push('突破成功率 +' + t.brk + '%');
+      if (t.pillBoost) lines.push('服丹效果 +' + t.pillBoost + '%');
+      if (t.regrow) lines.push('魂环不灭，晋阶自行生长');
+      lines.forEach(function (ln, i) { txt(ln, W / 2, cy0 + 132 + i * 22, 13.5, '#9fc0ff'); });
+      button(40, cy0 + chh + 24, W - 80, 78, '携带天赋 · 踏入' + st.w.name, '点此开始你的一生', function () {
+        log('【初始天赋】' + t.r + ' · ' + t.name + ' —— ' + (lines.join('，') || '平平无奇'), t.r === 'SSR' ? 'gold' : t.r === 'SR' ? 'good' : 'story');
         log('【小尾巴系统】才 0 岁，先慢慢长大吧。点下面的按钮开始修炼，会先转个盘再出结果喵～修为满了记得去突破！', 'sys');
         scene = 'main';
         if (!seenGuide) st.guide = 1; // 三步新手引导
-      }, 1100);
+      }, { hot: true });
     }
   }
 
