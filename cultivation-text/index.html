@@ -101,25 +101,30 @@
   .log-line.dim { color: #8692a8; }
   .log-line.big { color: #ffd94f; font-size: 16px; font-weight: 800; }
 
-  .interact { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .wheel-wrap { position: relative; width: min(46vw, 200px); height: min(46vw, 200px); }
-  .wheel-wrap::before { content: ''; position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
-    border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 14px solid #f3d68a; z-index: 2;
+  .actions { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .act { padding: 11px 8px; border-radius: 14px; border: 1px solid rgba(120,160,255,.22);
+    background: rgba(24,40,82,.85); color: #e9e1cf; cursor: pointer; display: flex; flex-direction: column; gap: 2px; align-items: center; }
+  .act b { font-size: 16px; }
+  .act small { font-size: 11px; color: #93a4c2; }
+  .act:active { transform: scale(.97); }
+  .act.ready { border-color: #f3d68a; box-shadow: 0 0 16px rgba(243,214,138,.25); }
+  .act.ready b { color: #f3d68a; }
+  .act:disabled { opacity: .45; }
+
+  .banner { flex: 0 0 auto; min-height: 30px; display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 800; color: #f3d68a; text-shadow: 0 0 12px rgba(243,214,138,.35);
+    opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; text-align: center; padding: 2px 6px; }
+  .banner.show { opacity: 1; transform: none; }
+
+  .spin-overlay { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: rgba(3,6,14,.62); }
+  .spin-overlay.hidden { display: none; }
+  .spin-box { position: relative; width: min(72vw, 300px); height: min(72vw, 300px); }
+  .spin-box::before { content: ''; position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+    border-left: 10px solid transparent; border-right: 10px solid transparent; border-top: 18px solid #f3d68a; z-index: 2;
     filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
-  #wheel { display: block; width: 100%; height: 100%; border-radius: 50%;
-    transition: transform 3.2s cubic-bezier(.12,.72,.16,1); will-change: transform;
-    box-shadow: 0 0 0 4px rgba(243,214,138,.35), 0 8px 24px rgba(0,0,0,.5); }
-  .spin-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 56px; height: 56px;
-    border-radius: 50%; border: 2px solid #f3d68a; background: linear-gradient(160deg, #f8dc8f, #e8b34b);
-    color: #1a1204; font-size: 17px; font-weight: 800; cursor: pointer; z-index: 2;
-    box-shadow: 0 4px 12px rgba(0,0,0,.45); }
-  .spin-hub:disabled { opacity: .55; }
-  .mini-actions { display: flex; gap: 8px; width: 100%; }
-  .mini-btn { flex: 1; padding: 8px 6px; border-radius: 12px; border: 1px solid rgba(120,160,255,.22);
-    background: rgba(24,40,82,.85); color: #e9e1cf; font-size: 14px; cursor: pointer; }
-  .mini-btn:active { transform: scale(.97); }
-  .mini-btn.ready { border-color: #f3d68a; color: #f3d68a; box-shadow: 0 0 14px rgba(243,214,138,.25); }
-  .pool-btn { font-size: 11px; color: #8fa6c8; background: none; border: none; cursor: pointer; text-decoration: underline; padding: 0; }
+  #spin-wheel { display: block; width: 100%; height: 100%; border-radius: 50%; will-change: transform;
+    box-shadow: 0 0 0 5px rgba(243,214,138,.4), 0 12px 36px rgba(0,0,0,.6); }
 
   .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
     background: rgba(3,6,14,.72); padding: 20px; }
@@ -166,16 +171,12 @@
   <section id="s-game" class="screen">
     <header id="hud"></header>
     <div id="log" class="log"></div>
-    <div class="interact">
-      <div class="wheel-wrap">
-        <canvas id="wheel" width="440" height="440"></canvas>
-        <button id="btn-spin" class="spin-hub">转</button>
-      </div>
-      <div class="mini-actions">
-        <button id="btn-pill" class="mini-btn">服丹</button>
-        <button id="btn-break" class="mini-btn">突破</button>
-      </div>
-      <button id="btn-pool" class="pool-btn">查看转盘上的 18 个选项</button>
+    <div id="banner" class="banner"></div>
+    <div id="actions" class="actions">
+      <button class="act" data-act="train"><b>苦修</b><small>稳步提升修为</small></button>
+      <button class="act" data-act="adventure"><b>历练</b><small>奇遇 / 贵人 / 意外</small></button>
+      <button class="act" data-act="pill"><b>服丹</b><small>消耗丹药涨修为</small></button>
+      <button class="act" id="btn-break" data-act="break"><b>突破</b><small>冲击下一境界</small></button>
     </div>
   </section>
 
@@ -186,6 +187,12 @@
     <h3 id="modal-title"></h3>
     <p id="modal-text"></p>
     <div id="modal-choices" class="modal-choices"></div>
+  </div>
+</div>
+
+<div id="spin-overlay" class="spin-overlay hidden">
+  <div class="spin-box">
+    <canvas id="spin-wheel" width="600" height="600"></canvas>
   </div>
 </div>
 
@@ -353,35 +360,39 @@
     }
   };
 
-  // ── 转盘选项（18 个） ─────────────────────────────────
+  // ── 每个选项点下去时的转盘结果 ─────────────────────────
   var WHEEL_COLORS = ['#2b4a8f', '#3b5ca8', '#6a4fae', '#8f4a86', '#a34a5f', '#b25a3c',
-    '#b8862e', '#8f9a2e', '#4f9a5e', '#2f8f8f', '#2f6f9f', '#4a5aa8',
-    '#6f4a9f', '#9a4a7a', '#a85a4a', '#a88a3a', '#6a8f4a', '#3a8f7a'];
+    '#b8862e', '#8f9a2e', '#4f9a5e', '#2f8f8f', '#2f6f9f', '#4a5aa8'];
 
-  var WHEEL_OPTIONS = [
-    { e: '🧘', n: '苦修', pct: 0.10, text: '你盘膝吐纳，气息沉稳了几分。' },
-    { e: '💡', n: '顿悟', pct: 0.18, text: '灵光乍现，你悟通了功法关窍！' },
-    { e: '🗺️', n: '奇遇', kind: 'event', text: '你踏进一段不期而遇的奇遇……' },
-    { e: '🤝', n: '贵人', pct: 0.12, pill: true, text: '一位前辈指点了几句，还塞来一颗丹药。' },
-    { e: '⚗️', n: '炼丹', pill: true, text: '你开炉炼丹，丹香扑鼻。' },
-    { e: '🌿', n: '灵药', pct: 0.06, pill: true, text: '崖边寻到一株灵药，连根带土带回家。' },
-    { e: '🚪', n: '闭关', pct: 0.18, text: '你闭关静修，一坐就是数月。' },
-    { e: '⚔️', n: '历练', pct: 0.12, text: '外出历练，在厮杀中磨砺斗气。' },
-    { e: '✨', n: '双修', pct: 0.22, text: '阴阳相济，修为一日千里！' },
-    { e: '🔥', n: '走火入魔', pct: -0.08, text: '气机暴走，你强行压下方才稳住。' },
-    { e: '☠️', n: '丹毒', pct: -0.05, text: '丹药杂质作祟，气息紊乱了一阵。' },
-    { e: '🐟', n: '摸鱼', pct: 0.01, text: '你躺平了一整年……好像也没少块肉。' },
-    { e: '🩸', n: '恶战', pct: 0.13, text: '一场恶战，你挂着彩回来，斗气却更凝实了。' },
-    { e: '💎', n: '寻宝', pct: 0.08, pill: true, text: '你摸进一处遗迹，顺手带出点好东西。' },
-    { e: '📖', n: '听经', pct: 0.09, text: '讲道台下听了一课，受益匪浅。' },
-    { e: '⚡', n: '破境契机', pct: 0.16, text: '冥冥中，你摸到了突破的门槛！' },
-    { e: '😱', n: '心魔', pct: -0.06, text: '心魔缠身，你花了好久才从噩梦里挣脱。' },
-    { e: '💧', n: '洗髓', pct: 0.14, text: '药泉洗髓，经脉通透了许多。' }
-  ];
+  var ACTION_OUTCOMES = {
+    train: [
+      { e: '🧘', n: '略有精进', pct: 0.10, text: '你盘膝吐纳，气息沉稳了几分。' },
+      { e: '🌤️', n: '渐入佳境', pct: 0.14, text: '斗气运转周天，越修越顺。' },
+      { e: '💡', n: '灵光一闪', pct: 0.20, text: '你悟通了功法关窍，修为大涨！' },
+      { e: '🌟', n: '顿悟', pct: 0.26, text: '天地元气灌体，你一步跨过瓶颈！' }
+    ],
+    adventure: [
+      { e: '🗺️', n: '奇遇', event: true, text: '山雨欲来，你踏进一段奇遇……' },
+      { e: '🤝', n: '贵人相助', pct: 0.13, pill: true, text: '一位前辈指点了几句，还塞来一颗丹药。' },
+      { e: '⚔️', n: '苦战得悟', pct: 0.16, text: '一场恶战，你拳脚发麻，斗气却凝实了。' },
+      { e: '🌿', n: '采到灵药', pct: 0.08, pill: true, text: '崖边寻到灵药，顺手得了点好东西。' },
+      { e: '🐟', n: '空手而归', pct: 0.03, text: '这趟历练平平无奇，就当散心了。' },
+      { e: '🩸', n: '大意受伤', pct: -0.06, text: '你大意挨了一击，灰头土脸地回来了。' }
+    ],
+    pill: [
+      { e: '✨', n: '药力全开', mult: 1.5, text: '丹药入腹，药力轰然化开！' },
+      { e: '🌡️', n: '药力化开', mult: 1.0, text: '丹药入腹，药力缓缓化开。' },
+      { e: '☠️', n: '吸收不佳', mult: 0.6, text: '你吸收得不太好，药力浪费了一些。' }
+    ],
+    break: [
+      { e: '⚡', n: '突破成功', text: '气浪炸开，你成功破境！' },
+      { e: '💥', n: '突破失败', text: '气息翻涌，突破失败……' }
+    ]
+  };
 
-  var wheelRotDeg = 0;
-  var wheelSpinning = false;
   var WHEEL_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+  var spinBusy = false;
+  var bannerTimer = null;
 
   var W = null;            // 当前世界
   var st = null;           // 当前存档状态
@@ -518,7 +529,7 @@
     addLog('【身份】' + identity.name + ' —— ' + identity.desc, 'talent');
     addLog('【小尾巴系统】宿主你好，本系统已上线～ 世界：' + W.name, 'sys');
     addLog('【初始天赋】' + talent.rarity + ' · ' + talent.name + ' —— ' + talent.desc, 'talent');
-    addLog('【系统】你才 0 岁，先慢慢长大吧。点转盘中间的「转」，停到哪格就发生什么喵～修为满了记得去突破！', 'sys');
+    addLog('【系统】你才 0 岁，先慢慢长大吧。点下面的按钮开始修炼，会先转个盘再出结果喵～修为满了记得去突破！', 'sys');
     renderHUD();
   }
 
@@ -654,22 +665,26 @@
     }
   }
 
-  // ── 转盘 ────────────────────────────────────────────────
-  function drawWheel() {
-    var cvs = $('wheel');
+  // ── 转盘特效 + 结果弹字 ────────────────────────────────
+  function randomPillName() {
+    var names = Object.keys(W.pills);
+    return names[Math.floor(Math.random() * Math.min(2, names.length))];
+  }
+
+  function drawSpinWheel(slices) {
+    var cvs = $('spin-wheel');
     if (!cvs) return;
     var ctx = cvs.getContext('2d');
-    var size = 440, cx = size / 2, cy = size / 2, R = 200;
-    var n = WHEEL_OPTIONS.length;
+    var size = 600, cx = 300, cy = 300, R = 272;
+    var n = slices.length;
     var slice = Math.PI * 2 / n;
     ctx.clearRect(0, 0, size, size);
 
-    // 外圈
     ctx.beginPath();
-    ctx.arc(cx, cy, R + 8, 0, Math.PI * 2);
+    ctx.arc(cx, cy, R + 10, 0, Math.PI * 2);
     ctx.fillStyle = '#0c1630';
     ctx.fill();
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 8;
     ctx.strokeStyle = '#f3d68a';
     ctx.stroke();
 
@@ -682,98 +697,179 @@
       ctx.fillStyle = WHEEL_COLORS[i % WHEEL_COLORS.length];
       ctx.fill();
       ctx.strokeStyle = 'rgba(8,14,30,.65)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.stroke();
 
-      // emoji
       var mid = (a0 + a1) / 2;
       ctx.save();
-      ctx.translate(cx + Math.cos(mid) * R * 0.68, cy + Math.sin(mid) * R * 0.68);
+      ctx.translate(cx + Math.cos(mid) * R * 0.62, cy + Math.sin(mid) * R * 0.62);
       ctx.rotate(mid + Math.PI / 2);
-      ctx.font = '38px ' + WHEEL_FONT;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(WHEEL_OPTIONS[i].e, 0, 0);
+      ctx.font = '64px ' + WHEEL_FONT;
+      ctx.fillText(slices[i].e, 0, -22);
+      ctx.font = 'bold 30px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(slices[i].n, 0, 34);
       ctx.restore();
     }
 
-    // 中心圆
     ctx.beginPath();
-    ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 34, 0, Math.PI * 2);
     ctx.fillStyle = '#0c1630';
     ctx.fill();
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 6;
     ctx.strokeStyle = '#f3d68a';
     ctx.stroke();
   }
 
-  function spinWheel() {
-    if (!st || st.ended || wheelSpinning || state !== 'play') return;
-    if (!$('modal').classList.contains('hidden')) return;
-    wheelSpinning = true;
-    $('btn-spin').disabled = true;
+  function showBanner(text) {
+    var b = $('banner');
+    b.textContent = text;
+    b.classList.remove('show');
+    void b.offsetWidth;
+    b.classList.add('show');
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { b.classList.remove('show'); }, 2600);
+  }
 
-    var idx = Math.floor(Math.random() * WHEEL_OPTIONS.length);
-    var sliceDeg = 360 / WHEEL_OPTIONS.length;
+  function spinTo(slices, idx, done) {
+    var overlay = $('spin-overlay');
+    overlay.classList.remove('hidden');
+    var cvs = $('spin-wheel');
+    cvs.style.transition = 'none';
+    cvs.style.transform = 'rotate(0deg)';
+    drawSpinWheel(slices);
+    void cvs.offsetWidth;
+    var sliceDeg = 360 / slices.length;
     var targetMod = ((-90 - (idx + 0.5) * sliceDeg) % 360 + 360) % 360;
-    var current = ((wheelRotDeg % 360) + 360) % 360;
-    var delta = ((targetMod - current) % 360 + 360) % 360;
-    wheelRotDeg += delta + 360 * (5 + Math.floor(Math.random() * 3));
-
-    var cvs = $('wheel');
-    cvs.style.transform = 'rotate(' + wheelRotDeg + 'deg)';
+    var R = targetMod + 360 * 4;
+    cvs.style.transition = 'transform 2.2s cubic-bezier(.12,.72,.16,1)';
+    cvs.style.transform = 'rotate(' + R + 'deg)';
 
     var settled = false;
     function settle() {
       if (settled) return;
       settled = true;
-      wheelSpinning = false;
-      $('btn-spin').disabled = false;
-      applyWheelOption(WHEEL_OPTIONS[idx]);
+      overlay.classList.add('hidden');
+      done();
     }
     cvs.addEventListener('transitionend', settle, { once: true });
-    setTimeout(settle, 3500);
+    setTimeout(settle, 2600);
   }
 
-  function randomPillName() {
-    var names = Object.keys(W.pills);
-    return names[Math.floor(Math.random() * Math.min(2, names.length))];
-  }
+  function runAction(action) {
+    if (!st || st.ended || spinBusy) return;
+    if (!$('modal').classList.contains('hidden')) return;
 
-  function applyWheelOption(opt) {
-    if (!st || st.ended) return;
-    advanceTurn();
-    addLog('【转盘】停在了「' + opt.e + ' ' + opt.n + '」', 'talent');
-    if (opt.kind === 'event') {
-      addLog(opt.text, 'story');
-      afterGain();
-      renderHUD();
-      triggerEvent();
+    if (action === 'pill' && !st.pills.length) {
+      addLog('你翻了翻储物袋——一颗丹药都没有。', 'dim');
       return;
     }
-    var need = needNow();
-    var delta = opt.pct ? Math.round(need * opt.pct) : 0;
-    if (delta) {
-      st.progress = Math.max(0, st.progress + delta);
-      addLog(opt.text + ' 修为 ' + (delta >= 0 ? '+' : '') + delta, delta >= 0 ? 'gain' : 'bad');
-    } else {
-      addLog(opt.text, 'gain');
+    if (action === 'break') {
+      var nd = needNow();
+      if (st.progress < nd) {
+        addLog('【系统】修为尚未圆满，强行突破只会走火入魔！', 'warn');
+        return;
+      }
+      if (st.realmIdx >= W.realms.length - 1) return;
     }
-    if (opt.pill) {
-      var pn = randomPillName();
-      st.pills.push(pn);
-      addLog('获得丹药：' + pn + ' ×1', 'sys');
+
+    var slices = ACTION_OUTCOMES[action];
+    var idx;
+    if (action === 'break') {
+      idx = (Math.random() < 0.66 + (st.talent.breakBonus || 0)) ? 0 : 1;
+    } else {
+      idx = Math.floor(Math.random() * slices.length);
+    }
+    var outcome = slices[idx];
+
+    // 先把要弹的文字算好（此时数据还没动）
+    var need = needNow();
+    var bannerText = '';
+    var delta = 0, pillName = null, pillGain = 0;
+    if (action === 'train') {
+      delta = Math.round(need * outcome.pct);
+      bannerText = outcome.e + ' ' + outcome.n + ' · 修为 +' + delta;
+    } else if (action === 'adventure') {
+      if (outcome.event) {
+        bannerText = outcome.e + ' ' + outcome.n + '！';
+      } else {
+        delta = Math.round(need * outcome.pct);
+        bannerText = outcome.e + ' ' + outcome.n + ' · 修为 ' + (delta >= 0 ? '+' : '') + delta;
+      }
+    } else if (action === 'pill') {
+      pillName = st.pills[0];
+      var baseGain = (W.pills[pillName] && W.pills[pillName].gain) || 60;
+      pillGain = Math.round(baseGain * outcome.mult);
+      bannerText = outcome.e + ' ' + outcome.n + ' · 修为 +' + pillGain;
+    } else if (action === 'break') {
+      bannerText = outcome.e + ' ' + (outcome.n === '突破成功'
+        ? '突破成功！晋入【' + W.realms[st.realmIdx + 1] + '】'
+        : '突破失败…');
+    }
+
+    spinBusy = true;
+    spinTo(slices, idx, function () {
+      showBanner(bannerText);
+      // 文字先弹出来，数值稍后再更新
+      setTimeout(function () {
+        spinBusy = false;
+        applyOutcome(action, outcome, delta, pillName, pillGain);
+      }, 700);
+    });
+  }
+
+  function applyOutcome(action, outcome, delta, pillName, pillGain) {
+    if (!st || st.ended) return;
+    advanceTurn();
+
+    if (action === 'train') {
+      st.progress += delta;
+      addLog('【苦修】' + outcome.text + ' 修为 +' + delta, 'gain');
+    } else if (action === 'adventure') {
+      addLog('【历练】' + outcome.text, outcome.event ? 'story' : (delta >= 0 ? 'gain' : 'bad'));
+      if (outcome.event) {
+        afterGain();
+        renderHUD();
+        triggerEvent();
+        return;
+      }
+      st.progress = Math.max(0, st.progress + delta);
+      if (delta > 0) addLog('修为 +' + delta, 'gain');
+      if (outcome.pill) {
+        var pn = randomPillName();
+        st.pills.push(pn);
+        addLog('获得丹药：' + pn + ' ×1', 'sys');
+      }
+    } else if (action === 'pill') {
+      st.pills.shift();
+      st.progress += pillGain;
+      addLog('【服丹】' + outcome.text + '（' + pillName + '）修为 +' + pillGain, 'gain');
+    } else if (action === 'break') {
+      if (outcome.n === '突破成功') {
+        st.realmIdx += 1;
+        st.progress = 0;
+        st.readyHintShown = false;
+        addLog('轰——！你成功突破，晋入【' + W.realms[st.realmIdx] + '】！', 'big');
+        if (st.realmIdx >= W.realms.length - 1) {
+          st.ended = true;
+          renderHUD();
+          showEnding();
+          return;
+        }
+        var line = W.breakLines[Math.min(st.realmIdx - 1, W.breakLines.length - 1)];
+        addLog(line, 'story');
+        addLog('【系统】下一境：' + W.realms[st.realmIdx + 1] + '，继续加油喵～', 'sys');
+      } else {
+        st.progress = Math.floor(st.progress * 0.5);
+        st.readyHintShown = false;
+        addLog('突破失败！你气血翻涌，修为倒退了一半……', 'bad');
+        addLog('【系统】别灰心嘛，休整一下再来！', 'sys');
+      }
     }
     afterGain();
     renderHUD();
-  }
-
-  function showPool() {
-    var lines = WHEEL_OPTIONS.map(function (o, i) {
-      return (i + 1) + '. ' + o.e + ' ' + o.n + (o.pct ? '（修为 ' + (o.pct > 0 ? '+' : '') + Math.round(o.pct * 100) + '%）' : o.kind === 'event' ? '（触发奇遇事件）' : '');
-    }).join('\n');
-    showModal('🎡 转盘上的 18 个选项', lines,
-      [{ label: '知道了', onClick: closeModal }]);
   }
 
   // ── 事件 / 弹窗 ─────────────────────────────────────────
@@ -829,12 +925,12 @@
   }
 
   // ── 按钮事件 ────────────────────────────────────────────
-  $('btn-spin').addEventListener('click', spinWheel);
-  $('btn-pill').addEventListener('click', function () { if (st && !st.ended) doPill(); });
-  $('btn-break').addEventListener('click', function () { if (st && !st.ended) doBreak(); });
-  $('btn-pool').addEventListener('click', showPool);
+  $('actions').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    runAction(btn.getAttribute('data-act'));
+  });
 
-  drawWheel();
   renderWorldList();
 
   // 测试入口（方便截预览图）
@@ -851,6 +947,12 @@
     addLog('【小尾巴系统】别怕，按自己的节奏来喵～', 'sys');
     renderHUD();
     if (location.hash === '#event') triggerEvent();
+  } else if (location.hash === '#spin') {
+    W = WORLDS.doupo;
+    pendingTalent = W.talents[0];
+    pendingIdentity = W.identities[0];
+    beginGame(pendingTalent, pendingIdentity);
+    runAction('train');
   }
 })();
 </script>
