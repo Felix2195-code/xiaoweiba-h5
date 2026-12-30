@@ -9,6 +9,8 @@
   whaleImg.src = 'whale.png';
   var coverImg = new Image();
   coverImg.src = 'cover.png';
+  var bgImg = new Image();
+  bgImg.src = 'title-bg.png';
 
   // ── 游戏状态 ─────────────────────────────────────────────
   var scene = 'title'; // title | birth | talent | main | ending
@@ -20,6 +22,23 @@
   var logScroll = 0;   // 日志滚动偏移（0=贴底）
   var dragY = null;
   var shake = 0;
+  var floaters = [];   // 飘字特效 {t,x,y,vy,life,maxLife,c,size}
+  var flash = null;    // 全屏闪 {c, life}
+  var lastTs = 0;
+
+  function say(key) { // breeze 真声音效（离线 MP3）
+    try {
+      var a = new Audio('voice/' + key + '.mp3');
+      a.volume = 0.92;
+      var p3 = a.play(); if (p3 && p3.catch) p3.catch(function () {});
+    } catch (e) {}
+  }
+  function addFloat(t, x, y, c, size) {
+    floaters.push({ t: t, x: x, y: y, vy: -46, life: 1.1, maxLife: 1.1, c: c || '#ffd27a', size: size || 18 });
+    if (floaters.length > 24) floaters.shift();
+  }
+  function addShake(n) { shake = Math.max(shake, n || 6); }
+  function addFlash(c) { flash = { c: c || 'rgba(255,210,122,0.35)', life: 0.35 }; }
 
   function newState(worldIdx, originIdx) {
     var w = D.worlds[worldIdx];
@@ -315,11 +334,10 @@
     ctx.moveTo(cx, cy - r - 14); ctx.lineTo(cx - 10, cy - r + 8); ctx.lineTo(cx + 10, cy - r + 8);
     ctx.closePath(); ctx.fillStyle = '#ffd27a'; ctx.fill();
     txt('点击任意处可跳过', W / 2, cy + r + 16, 12, '#8fa3d9', false);
-    if (t >= 1) finishWheel();
+    if (t >= 1) { var done = wheel; wheel = null; finishWheel(done); }
   }
-  function finishWheel() {
-    var s = wheel.slices[wheel.idx], kind = wheel.kind;
-    wheel = null;
+  function finishWheel(wv) {
+    var s = wv.slices[wv.idx], kind = wv.kind;
     if (kind === 'fudan') { applyFudan(s); return; }
     if (kind === 'tupo') { applyBreak(s); return; }
     // 苦修 / 历练
@@ -334,6 +352,11 @@
   function afterAction(logText, gain, bad) {
     if (st.guide === 1) { st.guide = 2; log('【小尾巴系统】看到顶上那条修为条了吗？满了就能突破喵～', 'sys'); }
     log(logText + (gain ? '（修为 ' + (gain > 0 ? '+' : '') + gain + '）' : ''), bad ? 'bad' : 'gold');
+    if (gain) {
+      addFloat((gain > 0 ? '+' : '') + gain + ' 修为', W / 2 + (Math.random() * 80 - 40), L.topH - 6, gain > 0 ? '#ffd27a' : '#ff9aa5', gain > 0 ? 20 : 16);
+      if (gain > 0 && st.exp >= cost()) addFlash('rgba(255,210,122,0.4)');
+      if (gain < 0) addShake(9);
+    }
     bump();
   }
   function bump() {
@@ -352,6 +375,7 @@
   function checkFull() {
     if (st.exp >= cost() && st.realm < st.w.realms.length - 1) {
       log('【小尾巴系统】✨ 修为已至圆满！可以冲击【' + st.w.realms[st.realm + 1] + '】了！', 'sys');
+      if (!st.fullAnnounced) { st.fullAnnounced = true; say('full'); }
       if (st.guide === 2) st.guide = 3;
     }
   }
@@ -377,6 +401,8 @@
       st.exp = Math.floor(st.exp / 2);
       st.failStreak++;
       log('【突破】💥 ' + s.t + '！气血翻涌，修为折损过半。', 'bad');
+      say('brk_fail');
+      addShake(14); addFlash('rgba(255,90,90,0.35)');
       if (st.failStreak >= 2) log('【小尾巴系统】别灰心嘛～再试一次，本系统偷偷给你加了把劲（成功率↑）', 'sys');
       afterAction('', 0, true);
       return;
@@ -384,6 +410,7 @@
     st.failStreak = 0;
     if (st.guide === 3) { st.guide = 0; seenGuide = true; }
     if (st.w.ring && st.rings > 0) st.rings--; // 斗罗：晋阶必吸一枚魂环
+    st.fullAnnounced = false;
     if (st.talent && st.talent.regrow && st.w.ring) {
       st.rings++;
       log('【魂环生长】环上年限自行增长——魂环没有离体，反而更亮了！', 'sys');
@@ -393,6 +420,10 @@
     st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
     var flavor = st.w.ring ? '魂环融入武魂，' : '';
     log((s.brk === 'big' ? '【晋阶】⚡⚡ 天地异象！大成功！' : '【晋阶】⚡ 水到渠成！') + flavor + '晋入【' + to + '】！', 'gold');
+    say(s.brk === 'big' ? 'brk_big' : 'brk_ok');
+    addShake(s.brk === 'big' ? 16 : 10);
+    addFlash(s.brk === 'big' ? 'rgba(255,215,130,0.55)' : 'rgba(159,107,255,0.4)');
+    addFloat('⬆ ' + to + '！', W / 2, H * 0.4, '#ffd27a', 26);
     if (st.realm >= st.w.realms.length - 1) { endGame(true); return; }
     bump();
   }
@@ -430,6 +461,12 @@
 
   // ── 标题 / 降生 / 天赋 / 结局 ─────────────────────────────
   function drawTitle() {
+    // ComfyUI 星空仙山背景铺底（cover-fit）+ 暗化，提高画面感
+    if (bgImg.complete && bgImg.naturalWidth) {
+      var sc = Math.max(W / 768, H / 1024), bw2 = 768 * sc, bh0 = 1024 * sc;
+      ctx.drawImage(bgImg, (W - bw2) / 2, (H - bh0) / 2, bw2, bh0);
+      ctx.fillStyle = 'rgba(6,10,26,0.52)'; ctx.fillRect(0, 0, W, H);
+    }
     // 自适应：矮屏自动缩封面/压卡片，保证三个世界按钮永远在屏内
     var bh2 = H < 720 ? 70 : 88, gap2 = 10;
     var headerH = 64;
@@ -449,8 +486,9 @@
       if (whaleImg.complete && whaleImg.naturalWidth) ctx.drawImage(whaleImg, (W - iw0) / 2, 16, iw0, iw0);
     }
     var yTitle = 8 + ch + 8;
-    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, yTitle, H < 720 ? 18 : 21, '#ffd27a', true);
-    txt('穿越三个世界，从婴儿修炼到证道', W / 2, yTitle + 30, 13, '#93a4d6');
+    ctx.fillStyle = 'rgba(6,10,26,0.55)'; rr(12, yTitle - 4, W - 24, 58, 10); ctx.fill();
+    txt('🌙 天赋异禀 · 选手模拟器 🐋', W / 2, yTitle + 2, H < 720 ? 18 : 21, '#ffd27a', true);
+    txt('穿越三个世界，从婴儿修炼到证道', W / 2, yTitle + 30, 13, '#c6d2ff');
     var y = yTitle + headerH - 10;
     D.worlds.forEach(function (w2, i) {
       button(24, y + i * (bh2 + gap2), W - 48, bh2, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
@@ -517,6 +555,7 @@
       setTimeout(function () {
         if (scene !== 'talent') return;
         log('【初始天赋】' + t.r + ' · ' + t.name + ' —— 修炼速度 +' + t.speed + '%' + (t.brk ? '，突破成功率 +' + t.brk + '%' : ''), t.r === 'SSR' ? 'gold' : t.r === 'SR' ? 'good' : 'story');
+        if (t.r === 'SSR') say('talen_ssr');
         log('【小尾巴系统】才 0 岁，先慢慢长大吧。点下面的按钮开始修炼，会先转个盘再出结果喵～修为满了记得去突破！', 'sys');
         scene = 'main';
         if (!seenGuide) st.guide = 1; // 三步新手引导
@@ -552,11 +591,15 @@
 
   // ── 主循环 ───────────────────────────────────────────────
   function frame(ts) {
+    var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
     hit = [];
     ctx.clearRect(0, 0, W, H);
     var g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, '#0a1026'); g.addColorStop(1, '#131b3a');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    if (shake > 0) { shake -= dt * 40; ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); }
     if (scene === 'title') drawTitle();
     else if (scene === 'birth') drawBirth();
     else if (scene === 'talent') drawTalent();
@@ -564,7 +607,22 @@
     else if (scene === 'ending') drawEnding();
     if (wheel) drawWheel(ts);
     else if (modal) drawModal();
-    if (shake > 0) shake -= 1;
+    // 飘字
+    for (var i = floaters.length - 1; i >= 0; i--) {
+      var f = floaters[i];
+      f.y += f.vy * dt; f.life -= dt;
+      if (f.life <= 0) { floaters.splice(i, 1); continue; }
+      var al = Math.max(0, Math.min(1, f.life / f.maxLife * 1.6));
+      ctx.globalAlpha = al;
+      txt(f.t, f.x, f.y, f.size, f.c, true);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    if (flash) {
+      flash.life -= dt;
+      if (flash.life <= 0) flash = null;
+      else { ctx.globalAlpha = Math.min(1, flash.life / 0.35); ctx.fillStyle = flash.c; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    }
     requestAnimationFrame(frame);
   }
 
@@ -576,7 +634,7 @@
   function bindInput() { // canvas 在 window load 后才存在，绑定必须延后（否则顶层即崩）
     canvas.addEventListener('pointerdown', function (e) {
       var p2 = toLocal(e);
-      if (wheel) { wheel = null; finishWheel(); return; } // 跳过转盘
+      if (wheel) { var wv = wheel; wheel = null; finishWheel(wv); return; } // 跳过转盘（先取引用再置空）
       for (var i = hit.length - 1; i >= 0; i--) {
         var h2 = hit[i];
         if (p2.x >= h2.x && p2.x <= h2.x + h2.w && p2.y >= h2.y && p2.y <= h2.y + h2.h) {
