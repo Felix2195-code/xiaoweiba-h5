@@ -1,16 +1,16 @@
-// game.js —— 《捏一捏 · 解压美食铺》v1（Canvas 竖屏，纯端内，音效离线打包）
-// 玩法：选美食 → 点按捏（随机 3~6 下爆，2 捏起裂纹预警）→ 捏爆态画面 + 她真声拟音/吐槽 → 集邮 6 样出总结卡
+// game.js —— 《捏一捏 · 解压美食铺》v2（Canvas 竖屏，纯端内，音效离线打包）
+// v2：点一下取帧换画面（5 阶段渐进：完整→裂纹→破开→流心→爆开）+ 物体拟音（捏裂声/爆浆声）+ 果汁滴落粒子
 (function () {
   'use strict';
 
   var canvas, ctx, W, H, DPR;
   var FOODS = [
-    { id: 'bread', name: '巧克力夹心面包', burst: '巧克力夹心流出来了！' },
-    { id: 'shu', name: '烤红薯', burst: '红薯爆开流蜜了！' },
-    { id: 'duck', name: '咸鸭蛋', burst: '咸鸭蛋流油了！' },
-    { id: 'puff', name: '酥皮泡芙', burst: '奶油炸出来了！' },
-    { id: 'leg', name: '香酥鸡腿', burst: '肉汁四溅！' },
-    { id: 'ice', name: '草莓冰淇淋', burst: '冰淇淋化了！' },
+    { id: 'bread', name: '巧克力夹心面包', burst: '巧克力夹心流出来了！', drip: '#5a3a22', drip2: '#7a4d2c' },
+    { id: 'shu', name: '烤红薯', burst: '红薯爆开流蜜了！', drip: '#ffb347', drip2: '#e89020' },
+    { id: 'duck', name: '咸鸭蛋', burst: '咸鸭蛋流油了！', drip: '#e8641e', drip2: '#c9500f' },
+    { id: 'puff', name: '酥皮泡芙', burst: '奶油炸出来了！', drip: '#fff6ea', drip2: '#f0dfc8' },
+    { id: 'leg', name: '香酥鸡腿', burst: '肉汁四溅！', drip: '#c88a4a', drip2: '#a86e33' },
+    { id: 'ice', name: '草莓冰淇淋', burst: '冰淇淋化了！', drip: '#ffb7c9', drip2: '#f291ab' },
   ];
   var TALK = {
     bread: '巧克力夹心都捏出来了，主人你还我面包！',
@@ -20,17 +20,17 @@
     leg: '肉汁都溅出来了，蘸一下不许浪费！',
     ice: '冰淇淋化了就要马上吃掉，冻回去就没那个味了喵',
   };
-  var RANKS = [[1, '美食捏爆实习生'], [3, '解压熟手'], [6, '美食征服者']];
 
   var hit = [];
   var st = null;
   var floaters = [];
-  var particles = [];
+  var drops = [];   // 流心滴落粒子
   var pressing = false;
   var lastSquish = 0;
-  var sfxPool = {};       // 预加载音效
-  var pendingTalk = null; // 捏爆后的结果面板
+  var sfxPool = {};
+  var pendingTalk = null;
 
+  // ── 音效：只留物体拟音（捏裂 squeeze / 爆浆 burst），人物拟声已移除 ──
   function say(key) {
     try {
       var a = new Audio('sfx/' + key + '.mp3');
@@ -41,17 +41,14 @@
   }
   function preload() {
     FOODS.forEach(function (f) {
-      ['squeeze_' + f.id, 'burst_' + f.id, 'talk_' + f.id].forEach(function (k) {
+      ['squeeze_' + f.id, 'burst_' + f.id].forEach(function (k) {
         try {
           var a = new Audio('sfx/' + k + '.mp3');
-          a.preload = 'auto'; a.volume = 0;
-          var p = a.play(); if (p && p.catch) p.catch(function () {});
-          setTimeout(function () { try { a.pause(); a.currentTime = 0; a.volume = 0.92; } catch (e) {} }, 120);
+          a.preload = 'auto'; a.volume = 0.92;
           sfxPool[k] = a;
         } catch (e) {}
       });
     });
-    try { var a = new Audio('sfx/talk_all_done.mp3'); a.preload = 'auto'; sfxPool['talk_all_done'] = a; } catch (e) {}
   }
   function play(key) {
     var a = sfxPool[key];
@@ -61,15 +58,15 @@
 
   function rank() {
     var b = 0; for (var i = 0; i < 6; i++) if (st.burst[i]) b++;
-    var r = '捏爆萌新';
-    if (b >= 6) r = '美食征服者';
-    else if (b >= 4) r = '解压大师';
-    else if (b >= 2) r = '捏爆熟手';
-    return r;
+    if (b >= 6) return '美食征服者';
+    if (b >= 4) return '解压大师';
+    if (b >= 2) return '捏爆熟手';
+    return '捏爆萌新';
   }
+  function burstCount() { var b = 0; for (var i = 0; i < 6; i++) if (st.burst[i]) b++; return b; }
 
   function newState() {
-    return { cur: -1, squishes: 0, burstAt: 0, burst: [false, false, false, false, false, false], total: 0, sy: 1, sx: 1, vy: 0, vx: 0 };
+    return { cur: -1, taps: 0, burstAt: 0, stage: 0, burst: [false, false, false, false, false, false], total: 0, sy: 1, sx: 1, vy: 0, vx: 0 };
   }
 
   // ── 绘制工具 ────────────────────────────────────────────
@@ -115,14 +112,14 @@
   // ── 场景：选美食 ────────────────────────────────────────
   function drawSelect() {
     txt('🥐 捏一捏 · 解压美食铺 🍞', W / 2, 20, 20, '#ffd8a8', true);
-    txt('挑一样，捏爆它（随机 3~6 下）· 已捏爆 ' + burstCount() + '/6', W / 2, 52, 12.5, '#d8b896');
+    txt('挑一样，一下一下捏开它 · 已捏爆 ' + burstCount() + '/6', W / 2, 52, 12.5, '#d8b896');
     var cols = 2, cw = Math.floor((W - 48) / 2), ch = 130;
     FOODS.forEach(function (f, i) {
       var col = i % 2, row = Math.floor(i / 2);
       var x = 16 + col * (cw + 12), y = 84 + row * (ch + 12);
       var burst = st.burst[i];
       panel(x, y, cw, ch, burst ? 'rgba(60,40,28,0.6)' : 'rgba(52,36,24,0.9)');
-      var img = imgs[f.id + (burst ? '2' : '')];
+      var img = frames[f.id][burst ? 4 : 0];
       var isz = Math.min(cw - 16, ch - 36);
       if (img && img.complete && img.naturalWidth) {
         ctx.drawImage(img, x + (cw - isz) / 2, y + 6, isz, isz);
@@ -131,79 +128,108 @@
       txt(burst ? '✓ 已捏爆' : '点它 → 开捏', x + cw / 2, y + ch - 14, 10.5, burst ? '#8a7a6a' : '#e8a05a');
       if (!burst) hit.push({ x: x, y: y, w: cw, h: ch, cb: (function (idx) { return function () { startSquish(idx); }; })(i) });
     });
-    var b = burstCount();
     txt('段位【' + rank() + '】 · 累计捏爆 ' + st.total + ' 次', W / 2, H - 30, 12, '#d8b896');
   }
-  function burstCount() { var b = 0; for (var i = 0; i < 6; i++) if (st.burst[i]) b++; return b; }
 
-  // ── 场景：捏 ────────────────────────────────────────────
-  var imgs = {};
+  // ── 帧序列：s0 完整 / s1~s3 渐进破开 / s4 爆开 ──────────
+  var frames = {};
   function loadImgs() {
     FOODS.forEach(function (f) {
-      imgs[f.id] = new Image(); imgs[f.id].src = 'img/' + f.id + '.jpg';
-      imgs[f.id + '2'] = new Image(); imgs[f.id + '2'].src = 'img/' + f.id + '2.png';
+      frames[f.id] = [
+        new Image(), new Image(), new Image(), new Image(), new Image(),
+      ];
+      var srcs = ['img/' + f.id + '.jpg', 'img/' + f.id + '_s1.jpg', 'img/' + f.id + '_s2.jpg', 'img/' + f.id + '_s3.jpg', 'img/' + f.id + '2.jpg'];
+      frames[f.id].forEach(function (im, k) { im.src = srcs[k]; });
     });
   }
   function startSquish(idx) {
     st.cur = idx;
-    st.squishes = 0;
-    st.burstAt = 3 + Math.floor(Math.random() * 4); // 3~6
+    st.taps = 0;
+    st.stage = 0;
+    st.burstAt = Math.random() < 0.25 ? 3 : 4; // 大多 4 捏爆，偶尔第 3 捏就破防
     st.sy = 1; st.sx = 1; st.vy = 0; st.vx = 0;
     scene = 'squish';
     squishNow();
   }
   function squishNow() {
-    st.squishes++;
+    st.taps++;
     st.total++;
-    st.sy = 0.62; st.sx = 1.32;
-    play('squeeze_' + FOODS[st.cur].id);
-    if (st.squishes >= st.burstAt) burst();
+    var f = FOODS[st.cur];
+    st.sy = 0.70; st.sx = 1.26;
+    if (st.taps >= st.burstAt) {
+      st.stage = 4;
+      burst();
+      return;
+    }
+    st.stage = st.taps; // 1→s1 裂纹, 2→s2 破开, 3→s3 流心
+    play('squeeze_' + f.id);
+    spawnDrops(f, st.stage);
+    addFloat('咔' + ['咔','嚓','嚓!'][Math.min(2, st.taps - 1)], W / 2 + (Math.random() - 0.5) * 120, H * 0.40 - 40);
   }
-  function burst() {
-    play('burst_' + FOODS[st.cur].id);
-    scene = 'result';
-    pendingTalk = { id: st.cur, text: TALK[FOODS[st.cur].id], burstText: FOODS[st.cur].burst };
-    // 食材粒子
-    var cx = W / 2, cy = H * 0.40;
-    for (var i = 0; i < 14; i++) {
-      particles.push({
-        x: cx + (Math.random() - 0.5) * 140, y: cy,
-        vx: (Math.random() - 0.5) * 180, vy: -140 - Math.random() * 140,
-        life: 1.2, t: ['💥', '✨', '🤤'][Math.floor(Math.random() * 3)],
-        s: 16 + Math.random() * 14,
+  function spawnDrops(f, intensity) {
+    var cx = W / 2, cy = H * 0.42, n = 4 + intensity * 4;
+    for (var i = 0; i < n; i++) {
+      drops.push({
+        x: cx + (Math.random() - 0.5) * 150,
+        y: cy + (Math.random() - 0.5) * 110,
+        vx: (Math.random() - 0.5) * 90,
+        vy: -60 - Math.random() * 110,
+        r: 3 + Math.random() * 5,
+        life: 1.5 + Math.random() * 0.8,
+        color: Math.random() < 0.5 ? f.drip : f.drip2,
       });
     }
   }
+  function burst() {
+    var f = FOODS[st.cur];
+    play('burst_' + f.id);
+    st.burst[st.cur] = true;
+    scene = 'result';
+    pendingTalk = { id: st.cur, text: TALK[f.id], burstText: f.burst };
+    spawnDrops(f, 5);
+    var cx = W / 2, cy = H * 0.40;
+    for (var i = 0; i < 16; i++) {
+      drops.push({
+        x: cx + (Math.random() - 0.5) * 180, y: cy,
+        vx: (Math.random() - 0.5) * 260, vy: -160 - Math.random() * 180,
+        r: 3 + Math.random() * 7, life: 1.4, color: Math.random() < 0.5 ? f.drip : f.drip2,
+      });
+    }
+    addFloat('💥 爆了！', cx, cy - 90);
+  }
+  function addFloat(t, x, y) { floaters.push({ t: t, x: x, y: y, vy: -46, life: 0.9 }); }
+
   function drawSquish() {
     var f = FOODS[st.cur];
     txt('🥐 ' + f.name, W / 2, 20, 18, '#ffd8a8', true);
-    txt('第 ' + st.squishes + ' 捏' + (st.squishes >= 2 && st.squishes < st.burstAt ? ' · ⚠ 出现裂纹了！' : st.squishes >= st.burstAt ? ' · 💥 要爆了！' : ' · 使劲捏！'), W / 2, 48, 13, '#d8b896');
-    var isz = Math.min(W * 0.7, 320);
+    var hint = st.stage === 0 ? ' · 使劲捏！' : st.stage === 1 ? ' · 裂开了！' : st.stage === 2 ? ' · 破开了！' : ' · 马上爆了！';
+    txt('第 ' + st.taps + ' 下' + hint, W / 2, 48, 13, '#d8b896');
+    // 摇晃（越接近爆越抖）
+    var shake = st.stage * 2.4;
+    var jx = (Math.random() - 0.5) * shake, jy = (Math.random() - 0.5) * shake;
+    var isz = Math.min(W * 0.74, 340);
     var iw = isz * st.sx, ih = isz * st.sy;
-    var img = imgs[f.id + (st.squishes >= st.burstAt ? '2' : '')];
-    var cx = W / 2, cy = H * 0.42;
+    var img = frames[f.id][st.stage];
+    var cx = W / 2 + jx, cy = H * 0.42 + jy;
     if (img && img.complete && img.naturalWidth) {
       ctx.drawImage(img, cx - iw / 2, cy - ih / 2, iw, ih);
     } else {
       ctx.fillStyle = '#caa27a'; rr(cx - iw / 2, cy - ih / 2, iw, ih, 20); ctx.fill();
     }
-    // 裂纹预警（第 2 捏起）
-    if (st.squishes >= 2 && st.squishes < st.burstAt) {
-      ctx.strokeStyle = 'rgba(60,30,10,0.85)'; ctx.lineWidth = 3;
+    // 阶段进度点（5 帧）
+    for (var i = 0; i <= 4; i++) {
       ctx.beginPath();
-      ctx.moveTo(cx - iw * 0.3, cy - ih * 0.2);
-      ctx.lineTo(cx - iw * 0.1, cy - ih * 0.05);
-      ctx.lineTo(cx + iw * 0.08, cy - ih * 0.18);
-      ctx.lineTo(cx + iw * 0.25, cy + ih * 0.05);
-      ctx.stroke();
+      ctx.arc(W / 2 - 44 + i * 22, H - 70, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i <= st.stage ? f.drip : 'rgba(255,220,180,0.22)';
+      ctx.fill();
     }
-    txt('👆 点按或长按继续捏（' + st.squishes + '/' + st.burstAt + '）', W / 2, H - 90, 13, '#d8b896');
+    txt('👆 一下一下点它（长按连捏）', W / 2, H - 50, 13, '#d8b896');
   }
 
   // ── 场景：捏爆结果 ──────────────────────────────────────
   function drawResult() {
     var f = FOODS[pendingTalk.id];
-    var img = imgs[f.id + '2'];
+    var img = frames[f.id][4];
     var isz = Math.min(W * 0.62, 280);
     var cx = W / 2, cy = H * 0.30;
     if (img && img.complete && img.naturalWidth) ctx.drawImage(img, cx - isz / 2, cy - isz / 2, isz, isz);
@@ -213,8 +239,7 @@
     txt('—— 小尾巴说 ——', W / 2, byy + 8, 11, '#b89878');
     wrap(TALK[f.id], 13.5, W - 72).forEach(function (ln, i) { txt(ln, W / 2, byy + 28 + i * 19, 13.5, '#ffe8c8', true, W - 72); });
     button(24, H - 110, W - 48, 88, burstCount() >= 6 ? '领取总结卡' : '回到美食铺', burstCount() >= 6 ? '六样全捏爆了！' : '换一样继续捏', function () {
-      if (burstCount() >= 6) { scene = 'done'; play('talk_all_done'); }
-      else scene = 'select';
+      scene = burstCount() >= 6 ? 'done' : 'select';
     }, { hot: true });
   }
 
@@ -261,15 +286,18 @@
     else if (scene === 'squish') drawSquish();
     else if (scene === 'result') drawResult();
     else if (scene === 'done') drawDone();
-    // 长按连捏
-    if (pressing && scene === 'squish' && ts - lastSquish > 300) { lastSquish = ts; squishNow(); }
-    // 粒子
-    for (var i = particles.length - 1; i >= 0; i--) {
-      var p2 = particles[i];
-      p2.x += p2.vx * dt; p2.y += p2.vy * dt; p2.vy += 70 * dt; p2.life -= dt;
-      if (p2.life <= 0) { particles.splice(i, 1); continue; }
-      ctx.globalAlpha = Math.max(0, Math.min(1, p2.life * 1.4));
-      txt(p2.t, p2.x, p2.y, p2.s, '#fff', false);
+    // 长按连捏（限 squish 场景）
+    if (pressing && scene === 'squish' && ts - lastSquish > 320) { lastSquish = ts; squishNow(); }
+    // 流心滴落粒子
+    for (var i = drops.length - 1; i >= 0; i--) {
+      var p2 = drops[i];
+      p2.x += p2.vx * dt; p2.y += p2.vy * dt; p2.vy += 420 * dt; p2.life -= dt;
+      if (p2.life <= 0 || p2.y > H + 20) { drops.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.max(0, Math.min(1, p2.life));
+      ctx.fillStyle = p2.color;
+      ctx.beginPath();
+      ctx.arc(p2.x, p2.y, p2.r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.globalAlpha = 1;
     }
     // 飘字
