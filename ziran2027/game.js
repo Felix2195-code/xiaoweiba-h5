@@ -150,7 +150,9 @@
       pad: 12, rowH: 50, btnH: 84,
     };
     L.chipY = L.topH + L.newsH + 6;
-    L.tabY = L.chipY + L.chipH + 6;
+    var catCount = 1 + D.sectors.length;            // 全部 + 7 板块 = 8
+    L.chipRows = Math.ceil(catCount / 4);           // 每行 4 个
+    L.tabY = L.chipY + L.chipRows * (L.chipH + 4) + 8;
     L.listY = L.tabY + L.tabH + 6;
     L.listH = H - L.listY - L.btnH - 34;
   }
@@ -198,7 +200,7 @@
     var tw = Math.floor((W - p * 2 - 8) / 2);
     ['market', 'hold'].forEach(function (t2, i) {
       var on = st.tab === t2;
-      var label = t2 === 'market' ? '📋 行情（12 只）' : '💼 持仓（' + heldCount() + ' 只）';
+      var label = t2 === 'market' ? '📋 行情（' + D.stocks.length + ' 只）' : '💼 持仓（' + heldCount() + ' 只）';
       ctx.fillStyle = on ? 'rgba(255,210,122,0.18)' : 'rgba(30,44,88,0.9)';
       rr(p + i * (tw + 8), y, tw, L.tabH, 10); ctx.fill();
       ctx.strokeStyle = on ? 'rgba(255,210,122,0.6)' : 'rgba(110,130,190,0.3)'; ctx.lineWidth = 1; ctx.stroke();
@@ -409,7 +411,7 @@
       if (!st.events.length) st.events = shuffle(D.newsPool.slice());
       st.newsText = n.t;
       if (n.s === null || n.s === undefined) st.stocks.forEach(function (s2) { s2.bias += n.bias; });
-      else st.stocks[n.s].bias += n.bias;
+      else for (var si = 0; si < st.stocks.length; si++) if (st.stocks[si].name === n.s) { st.stocks[si].bias += n.bias; break; }
     } else if (Math.random() < 0.3) {
       st.newsText = '【小尾巴财经台】' + D.systemLines[Math.floor(Math.random() * D.systemLines.length)];
     }
