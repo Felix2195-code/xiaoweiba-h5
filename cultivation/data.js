@@ -13,6 +13,15 @@ window.GAME_DATA = {
       name: '斗气大陆',
       era: '斗气历',
       yearStart: 1024,
+      ui: {
+        expName: '修为', kuxiu: '苦修', lianli: '历练', fudan: '服丹', tupo: '突破',
+        kuxiuTiers: [
+          { rmax: 1, label: '吐纳聚气' },
+          { rmax: 4, label: '练体斗技' },
+          { rmax: 7, label: '斗技精进' },
+          { rmax: 99, label: '异火焚诀' },
+        ],
+      },
       birthText: '【婴儿降生】一阵剧烈的天旋地转，你听见了此生的第一声啼哭。眼前是陌生的木屋梁柱。你穿越了，穿越到斗气大陆，成了青岚城一个普通人家刚出生的婴儿。斗之气，要从娘胎里算起了。',
       childLines: [
         '摇篮里挥着小拳头，一吸一吐都是斗气',
@@ -73,6 +82,16 @@ window.GAME_DATA = {
       name: '武魂大陆',
       era: '魂历',
       yearStart: 2610,
+      ring: { name: '魂环' },
+      ui: {
+        expName: '魂力', kuxiu: '修炼', lianli: '历练', fudan: '吸收', tupo: '猎环晋阶',
+        kuxiuTiers: [
+          { rmax: 1, label: '冥想聚魂' },
+          { rmax: 4, label: '冥想炼体' },
+          { rmax: 7, label: '魂技演练' },
+          { rmax: 99, label: '神念淬炼' },
+        ],
+      },
       birthText: '【婴儿降生】你穿越到了武魂大陆，成了青云村一个刚出生的婴儿。村里人人都有武魂，六岁的觉醒仪式是每个孩子的大日子——而那一切，要从长大开始。',
       childLines: [
         '村里的大黄狗追着你跑了半个村子',
@@ -105,7 +124,7 @@ window.GAME_DATA = {
           title: '奇遇 · 千年魂环',
           text: '林中一头千年魂兽寿尽而亡，魂环悬在原地，微微发亮。',
           choices: [
-            { label: '吸收魂环', expPct: 25 },
+            { label: '吸收魂环', expPct: 25, ring: 1 },
             { label: '让它安息', expPct: 5, pill: '仙草·碧心兰' },
           ],
         },
@@ -133,6 +152,15 @@ window.GAME_DATA = {
       name: '龙族世界',
       era: '公历',
       yearStart: 2006,
+      ui: {
+        expName: '血统纯度', kuxiu: '特训', lianli: '任务', fudan: '注射', tupo: '血统晋升',
+        kuxiuTiers: [
+          { rmax: 1, label: '基础剂适应训练' },
+          { rmax: 3, label: '言灵开发' },
+          { rmax: 5, label: '血统冲刺' },
+          { rmax: 99, label: '龙王血淬炼' },
+        ],
+      },
       birthText: '【婴儿降生】多年以后，你会收到一封狮心学院的录取通知书，附着一小瓶龙血试剂。但此刻，你只是一个刚出生的婴儿，哭声嘹亮，血统未明。',
       childLines: [
         '课本底下藏着刀谱，被老师没收过三次',
