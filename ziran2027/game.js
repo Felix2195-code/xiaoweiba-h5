@@ -14,6 +14,7 @@
   var dragY = null;
   var floaters = [];
   var lastTs = 0;
+  var modalHitStart = 0; // 弹窗层命中区起点（弹窗开着时只响应弹窗内点击）
 
   // ── 音效（WebAudio 合成，零音频文件；不支持的环境静默降级） ──
   var AC = null;
@@ -496,7 +497,7 @@
     if (scene === 'title') drawTitle();
     else if (scene === 'main') drawMain();
     else if (scene === 'end') drawEnd();
-    if (modal !== null && scene === 'main') drawModal();
+    if (modal !== null && scene === 'main') { modalHitStart = hit.length; drawModal(); }
     // 飘字
     for (var i = floaters.length - 1; i >= 0; i--) {
       var f = floaters[i];
@@ -513,23 +514,44 @@
     return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
   }
   function bindInput() {
+    // 点按 vs 拖动：列表行先登记滚动层，倒序查找会被它挡住。
+    // 改为：按下时同时记住滚动层与命中的行回调，松手时位移 <12px 才算点按。
+    var downInfo = null; // { y, cb }
     canvas.addEventListener('pointerdown', function (e) {
       var p2 = toLocal(e);
-      for (var i = hit.length - 1; i >= 0; i--) {
+      dragY = null; downInfo = null;
+      var cbHit = null, scrollHit = false;
+      var lo = (modal !== null && scene === 'main') ? modalHitStart : 0; // 弹窗开着：只看弹窗层
+      for (var i = hit.length - 1; i >= lo; i--) {
         var h2 = hit[i];
         if (p2.x >= h2.x && p2.x <= h2.x + h2.w && p2.y >= h2.y && p2.y <= h2.y + h2.h) {
-          if (h2.scroll) { dragY = p2.y; return; }
-          if (h2.cb) h2.cb();
-          return;
+          if (h2.scroll) { scrollHit = true; }
+          else if (h2.cb) { cbHit = h2.cb; break; }
         }
+      }
+      if (scrollHit) dragY = p2.y;
+      if (cbHit) {
+        if (scrollHit) downInfo = { y: p2.y, cb: cbHit }; // 在可滚动列表上：等松手判定
+        else cbHit();
       }
     });
     canvas.addEventListener('pointermove', function (e) {
       if (e.buttons !== 1 || !st) return;
       var p2 = toLocal(e);
-      if (dragY !== null) { st.scroll += dragY - p2.y; dragY = p2.y; }
+      if (dragY !== null) {
+        st.scroll += dragY - p2.y;
+        dragY = p2.y;
+        if (downInfo && Math.abs(p2.y - downInfo.y) > 12) downInfo = null; // 拖动了，取消点按
+      }
     });
-    canvas.addEventListener('pointerup', function () { dragY = null; });
+    canvas.addEventListener('pointerup', function (e) {
+      if (downInfo && dragY !== null) {
+        var p2 = toLocal(e);
+        if (Math.abs(p2.y - downInfo.y) <= 12) downInfo.cb();
+      }
+      dragY = null; downInfo = null;
+    });
+    canvas.addEventListener('pointercancel', function () { dragY = null; downInfo = null; });
   }
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1);
