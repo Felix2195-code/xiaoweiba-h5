@@ -7,6 +7,8 @@
   var canvas, ctx, W, H, DPR;
   var whaleImg = new Image();
   whaleImg.src = 'whale.png';
+  var coverImg = new Image();
+  coverImg.src = 'cover.png';
 
   // ── 游戏状态 ─────────────────────────────────────────────
   var scene = 'title'; // title | birth | talent | main | ending
@@ -27,7 +29,7 @@
       wi: worldIdx, w: w, o: o,
       talent: null, talentDrawn: false,
       pills: pills, exp: 0, realm: 0,
-      age: 0, round: 0, failStreak: 0,
+      age: 0, round: 0, failStreak: 0, guide: 0,
       log: [], evQueue: shuffle(w.events.slice()),
     };
     (w.initialPills.slice()).forEach(function (n) { pills[n] = (pills[n] || 0) + 1; });
@@ -100,7 +102,7 @@
     ctx.strokeStyle = opts.disabled ? 'rgba(120,130,160,0.3)' : 'rgba(140,170,255,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
     txt(label, x + w2 / 2, y + (sub ? h2 * 0.20 : h2 * 0.32), 18, opts.disabled ? '#8b93b5' : '#eef3ff', true);
     if (sub) txt(sub, x + w2 / 2, y + h2 * 0.55, 11.5, '#93a4d6', false);
-    if (!opts.disabled) hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
+    if (!opts.disabled && !opts.noHit) hit.push({ x: x, y: y, w: w2, h: h2, cb: cb });
   }
 
   // ── 顶部数值面板 ─────────────────────────────────────────
@@ -174,6 +176,7 @@
   }
 
   // ── 主场景 ───────────────────────────────────────────────
+  var seenGuide = false; // 本次会话只引导一次
   function drawMain() {
     drawTop();
     drawLog();
@@ -182,18 +185,55 @@
     var bw = L.btnW, x1 = 12, x2 = 12 + bw + 12;
     var noPill = pillNames().length === 0;
     var full = st.exp >= cost();
-    var last = st.realm >= st.w.costs.length - 0 && st.realm === st.w.realms.length - 1;
-    button(x1, by, bw, bh, '苦修', '稳步提升修为', function () { spin('kuxiu'); });
-    button(x2, by, bw, bh, '历练', '奇遇 / 贵人 / 意外', function () { spin('lianli'); });
-    button(x1, by + bh + gap, bw, bh, '服丹', noPill ? '没有丹药了，历练可能捡到' : '消耗丹药涨修为', function () { spin('fudan'); }, { disabled: noPill });
-    button(x2, by + bh + gap, bw, bh, '突破', full ? '冲击【' + st.w.realms[st.realm + 1] + '】！' : '修为未圆满', function () { spin('tupo'); }, { disabled: !full, hot: full });
-    // 结果弹字条
+    var g1 = st.guide === 1, g2 = st.guide === 2, g3 = st.guide === 3;
+    var guideOn = g1 || g2 || g3;
+    button(x1, by, bw, bh, '苦修', '稳步提升修为', function () { spin('kuxiu'); }, { noHit: g3 });
+    button(x2, by, bw, bh, '历练', '奇遇 / 贵人 / 意外', function () { spin('lianli'); }, { noHit: g1 || g3 });
+    button(x1, by + bh + gap, bw, bh, '服丹', noPill ? '没有丹药了，历练可能捡到' : '消耗丹药涨修为', function () { spin('fudan'); }, { disabled: noPill, noHit: g1 || g3 });
+    button(x2, by + bh + gap, bw, bh, '突破', full ? '冲击【' + st.w.realms[st.realm + 1] + '】！' : '修为未圆满', function () { spin('tupo'); }, { disabled: !full, hot: full, noHit: guideOn && !g3 });
+    // 结果弹字条 / 小尾巴状态提示条
     if (toast) {
       var tw = ctx.measureText(toast.t).width + 40;
       var tx = Math.max(12, Math.min(W - tw - 12, (W - tw) / 2));
       ctx.fillStyle = 'rgba(255,210,122,0.14)'; rr(tx, by - 30, Math.max(tw, 180), 26, 13); ctx.fill();
       txt(toast.t, W / 2, by - 26, 14, '#ffd27a', true);
+    } else if (!guideOn) {
+      var hint = full ? '✨ 修为圆满！点【突破】升境界喵～'
+        : (noPill ? '丹药空了～【历练】说不定能捡到' : '');
+      if (hint) txt(hint, W / 2, by - 26, 13, '#7f90c0');
     }
+    if (guideOn) drawGuide(by, bh, bw, x1, x2, noPill, full);
+  }
+
+  // ── 三步新手引导（第一次进入主界面时） ───────────────────
+  function drawGuide(by, bh, bw, x1, x2, noPill, full) {
+    var g1 = st.guide === 1, g2 = st.guide === 2, g3 = st.guide === 3;
+    var target;
+    if (g1) target = { x: x1, y: by, w: bw, h: bh };
+    else if (g3) target = { x: x2, y: by + bh + 10, w: bw, h: bh };
+    else target = { x: 22, y: 90, w: W - 44, h: 40 }; // g2：修为进度条
+    // 遮罩（高亮区挖洞）
+    ctx.fillStyle = 'rgba(4,8,22,0.66)';
+    ctx.fillRect(0, 0, W, target.y);
+    ctx.fillRect(0, target.y, target.x, target.h);
+    ctx.fillRect(target.x + target.w, target.y, W - target.x - target.w, target.h);
+    ctx.fillRect(0, target.y + target.h, W, H - target.y - target.h);
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 2.5;
+    rr(target.x - 6, target.y - 6, target.w + 12, target.h + 12, 14); ctx.stroke();
+    // 气泡
+    var bubbleText = g1 ? '第一步：点【苦修】开始修炼喵！'
+      : g2 ? '修为条满格就能【突破】升境界～继续攒！'
+      : '修为圆满！点【突破】冲击【' + st.w.realms[st.realm + 1] + '】！';
+    var bw2 = Math.min(W - 32, ctx.measureText(bubbleText).width + 36);
+    var bx = Math.max(16, Math.min(W - bw2 - 16, W / 2 - bw2 / 2));
+    var byy = target.y + target.h + 16;
+    if (byy + 74 > by) byy = target.y - 86;
+    panel(bx, byy, bw2, 44, 'rgba(28,40,80,0.97)');
+    txt(bubbleText, bx + bw2 / 2, byy + 14, 13.5, '#ffd27a', true, bw2 - 24);
+    // 跳过引导
+    ctx.fillStyle = 'rgba(70,84,130,0.8)'; rr(W - 118, 10, 106, 30, 15); ctx.fill();
+    txt('跳过引导 ›', W - 65, 19, 12.5, '#c6d2ff');
+    hit.push({ x: W - 118, y: 10, w: 106, h: 30, cb: function () { st.guide = 0; seenGuide = true; } });
   }
 
   // ── 转盘 ─────────────────────────────────────────────────
@@ -271,6 +311,7 @@
     afterAction('【' + tag + '】' + s.t, gain, s.p < 0);
   }
   function afterAction(logText, gain, bad) {
+    if (st.guide === 1) { st.guide = 2; log('【小尾巴系统】看到顶上那条修为条了吗？满了就能突破喵～', 'sys'); }
     log(logText + (gain ? '（修为 ' + (gain > 0 ? '+' : '') + gain + '）' : ''), bad ? 'bad' : 'gold');
     bump();
   }
@@ -283,6 +324,7 @@
   function checkFull() {
     if (st.exp >= cost() && st.realm < st.w.realms.length - 1) {
       log('【小尾巴系统】✨ 修为已至圆满！可以冲击【' + st.w.realms[st.realm + 1] + '】了！', 'sys');
+      if (st.guide === 2) st.guide = 3;
     }
   }
   function giveRandomPill() {
@@ -312,6 +354,7 @@
       return;
     }
     st.failStreak = 0;
+    if (st.guide === 3) { st.guide = 0; seenGuide = true; }
     st.realm++;
     var to = st.w.realms[st.realm];
     st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
@@ -352,13 +395,22 @@
 
   // ── 标题 / 降生 / 天赋 / 结局 ─────────────────────────────
   function drawTitle() {
-    var iw = Math.min(W * 0.52, 240), ih = iw;
-    if (whaleImg.complete && whaleImg.naturalWidth) {
-      ctx.drawImage(whaleImg, (W - iw) / 2, H * 0.10, iw, ih);
+    // 顶部封面（1200×800 → 等比缩放，圆角裁切）
+    var cw = W - 24, ch = cw * 800 / 1200;
+    if (coverImg.complete && coverImg.naturalWidth) {
+      ctx.save();
+      rr(12, 8, cw, ch, 14); ctx.clip();
+      ctx.drawImage(coverImg, 12, 8, cw, ch);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(120,150,255,0.25)'; ctx.lineWidth = 1;
+      rr(12, 8, cw, ch, 14); ctx.stroke();
+    } else {
+      var iw0 = Math.min(W * 0.52, 240);
+      if (whaleImg.complete && whaleImg.naturalWidth) ctx.drawImage(whaleImg, (W - iw0) / 2, 16, iw0, iw0);
     }
-    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, H * 0.10 + ih + 14, 21, '#ffd27a', true);
-    txt('穿越三个世界，从婴儿修炼到证道', W / 2, H * 0.10 + ih + 46, 13, '#93a4d6');
-    var y = H * 0.10 + ih + 84;
+    txt('🌙 小尾巴 · 修炼模拟器 🐋', W / 2, 8 + ch + 10, 21, '#ffd27a', true);
+    txt('穿越三个世界，从婴儿修炼到证道', W / 2, 8 + ch + 42, 13, '#93a4d6');
+    var y = 8 + ch + 74;
     D.worlds.forEach(function (w2, i) {
       button(24, y + i * 96, W - 48, 88, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
         st = { pickWorld: i };
@@ -425,6 +477,7 @@
         log('【初始天赋】' + t.r + ' · ' + t.name + ' —— 修炼速度 +' + t.speed + '%' + (t.brk ? '，突破成功率 +' + t.brk + '%' : ''), t.r === 'SSR' ? 'gold' : t.r === 'SR' ? 'good' : 'story');
         log('【小尾巴系统】才 0 岁，先慢慢长大吧。点下面的按钮开始修炼，会先转个盘再出结果喵～修为满了记得去突破！', 'sys');
         scene = 'main';
+        if (!seenGuide) st.guide = 1; // 三步新手引导
       }, 1100);
     }
   }
