@@ -101,6 +101,15 @@
   }
   function speedMul() { return 1 + ((st.talent && st.talent.speed) || 0) / 100 + ((st.o && st.o.speed) || 0) / 100; }
   function brkBonus() { return ((st.talent && st.talent.brk) || 0) / 100; }
+  // ⚔️ 战力：境界基数 × 修为饱满度 × 天赋品质系数
+  var REALM_PWR = [8, 26, 75, 210, 580, 1550, 4200, 11000, 29000, 76000, 200000]; // 斗破 11 境
+  function power() {
+    var pct = Math.min(1, st.exp / cost());
+    var base = REALM_PWR[Math.min(st.realm, REALM_PWR.length - 1)];
+    var tr = st.talent ? (st.talent.r === 'SSR' ? 1.35 : st.talent.r === 'SR' ? 1.18 : st.talent.r === 'R' ? 1.05 : 1) : 1;
+    return Math.round(base * (0.72 + 0.28 * pct) * tr);
+  }
+  function fmtPwr(v) { return v >= 10000 ? (v / 10000).toFixed(2) + ' 万' : String(v); }
   function pillNames() { return Object.keys(st.pills).filter(function (k) { return st.pills[k] > 0; }); }
 
   function log(text, color) {
@@ -170,6 +179,7 @@
     var w2 = W - p * 2 - 20;
     txt(st.w.icon + ' ' + st.w.name, p + 12, y + 10, 15, '#ffd27a', true);
     txt('第 ' + st.round + ' 回合', W - p - 12 - ctx.measureText('第 999 回合').width, y + 12, 12.5, '#93a4d6');
+    // 三格小卡：境界 / 年龄 / 时间点 —— 布局为四格腾位
     var boxW = Math.floor(w2 / 3) - 6;
     var labels = [['境界', st.w.realms[st.realm]], ['年龄', st.age + ' 岁'], ['时间点', st.w.era + ' ' + year() + ' 年']];
     for (var i = 0; i < 3; i++) {
@@ -178,8 +188,25 @@
       txt(labels[i][0], bx + boxW / 2, y + 38, 10.5, '#7f90c0', false, boxW - 6);
       txt(labels[i][1], bx + boxW / 2, y + 52, 14, '#eef3ff', true, boxW - 4);
     }
+    // ⚔️ 战力展示行（点击右侧按钮打开数据面板）
+    var pv = power(), pvs = pv >= 10000 ? (pv / 10000).toFixed(2) + ' 万' : String(pv);
+    txt('⚔️ 战力', p + 12, y + 88, 11.5, '#7f90c0');
+    txt(pvs, p + 74, y + 80, 20, '#ffd27a', true);
+    // 战力变动趋势（与上次对比）
+    if (st.lastPwr !== undefined && st.lastPwr !== pv) {
+      var dv = pv - st.lastPwr;
+      txt(dv > 0 ? '▲ +' + (dv >= 10000 ? (dv / 10000).toFixed(1) + '万' : dv) : '▼ ' + (dv >= 10000 ? (dv / 10000).toFixed(1) + '万' : dv), p + 190, y + 90, 12, dv > 0 ? '#ff5a5a' : '#3ddc84', true);
+    }
+    st.lastPwr = pv;
+    ctx.font = '12px "PingFang SC","Microsoft YaHei",sans-serif';
+    var dbW = Math.max(ctx.measureText('📊 数据面板 ›').width + 22, 116);
+    var dbX = W - p - 12 - dbW;
+    ctx.fillStyle = 'rgba(30,44,88,0.92)'; rr(dbX, y + 80, dbW, 30, 15); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,210,122,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+    txt('📊 数据面板 ›', dbX + dbW / 2, y + 88, 12.5, '#ffd27a', true);
+    hit.push({ x: dbX, y: y + 80, w: dbW, h: 30, cb: function () { modal = { stats: true }; SFX.tap(); } });
     // 修为进度条
-    var by = y + 84, bw = w2 - 4, pct = Math.min(1, st.exp / cost());
+    var by = y + 132, bw = w2 - 4, pct = Math.min(1, st.exp / cost());
     ctx.fillStyle = 'rgba(16,24,52,0.9)'; rr(p + 10, by, bw, 14, 7); ctx.fill();
     var g = ctx.createLinearGradient(p + 10, 0, p + 10 + bw * pct, 0);
     g.addColorStop(0, '#4f7dff'); g.addColorStop(1, '#9f6bff');
@@ -318,6 +345,16 @@
       { t: '💥 突破失败', brk: 'fail', w: fail },
     ];
   }
+  // ── 奇遇二段轮盘：历练抽中奇遇后，再转一次，8 格对应 8 个具体奇遇 ──
+  function startQiyuWheel() {
+    var slices = st.w.events.map(function (e, i) {
+      var short = e.title.split('·').pop().trim();
+      return { t: short, ev2: i, w: 1 };
+    });
+    var idx = pickWeighted(slices);
+    log('【奇遇】命运的齿轮开始转动……', 'sys');
+    wheel = { kind: 'qiyu2', slices: slices, idx: idx, a0: Math.random() * 6.28, start: performance.now(), dur: 2200, done: false };
+  }
   function spin(kind) {
     var slices;
     if (kind === 'kuxiu') slices = D.wheels.kuxiu.slices;
@@ -370,8 +407,13 @@
     var s = wv.slices[wv.idx], kind = wv.kind;
     if (kind === 'fudan') { applyFudan(s); return; }
     if (kind === 'tupo') { applyBreak(s); return; }
+    if (kind === 'qiyu2') {
+      log('【奇遇】命运的轮盘停在「' + s.t + '」！', 'sys');
+      openEvent(s.ev2);
+      return;
+    }
     // 苦修 / 历练
-    if (s.ev) { openEvent(); return; }
+    if (s.ev) { startQiyuWheel(); return; } // 历练抽中奇遇 → 进入奇遇二段轮盘
     var gain = Math.round(cost() * s.p / 100 * speedMul());
     st.exp = Math.max(0, st.exp + gain);
     if (s.ring) { st.rings += 1; log('【猎魂】搏杀得胜，猎得一枚魂环！', 'good'); }
@@ -459,11 +501,68 @@
   }
 
   // ── 事件弹窗 ─────────────────────────────────────────────
-  function openEvent() {
+  function openEvent(idx) {
+    if (idx !== undefined && idx !== null) { modal = st.w.events[idx]; return; } // 奇遇二段轮盘：直达指定奇遇
     if (!st.evQueue.length) st.evQueue = shuffle(st.w.events.slice());
     modal = st.evQueue.shift();
   }
+  // ── 数据面板弹窗（📊） ────────────────────────────────────
+  function drawStatsModal() {
+    ctx.fillStyle = 'rgba(4,8,22,0.8)'; ctx.fillRect(0, 0, W, H);
+    var w2 = W - 44, x = 22, h2 = Math.min(520, H - 120), y = Math.max(20, (H - h2) / 2);
+    panel(x, y, w2, h2, 'rgba(22,32,64,0.97)');
+    txt('📊 宿主数据面板', x + 16, y + 16, 17, '#ffd27a', true, w2 - 70);
+    var pct = Math.min(1, st.exp / cost());
+    var chance = 0.66 + brkBonus() + (st.failStreak >= 2 ? 0.15 : 0);
+    var brkPct = Math.round(Math.max(0.12, chance - 0.06) * 100);
+    var sp = speedMul();
+    var rows = [
+      ['⚔️ 战力', fmtPwr(power())],
+      ['🏛️ 境界', st.w.realms[st.realm] + '（第 ' + (st.realm + 1) + '/' + st.w.realms.length + ' 境）'],
+      ['📈 ' + expName(), st.exp + ' / ' + cost() + '（' + Math.round(pct * 100) + '%）'],
+      ['🚀 修炼速度', '×' + sp.toFixed(2) + '（天赋+出身加成）'],
+      ['🎯 突破成功率', brkPct + '%' + (st.failStreak >= 2 ? '（连败补偿中↑）' : '')],
+      ['🍀 天赋', st.talent ? st.talent.r + ' · ' + st.talent.name : '待判定'],
+      ['👤 出身', st.o.name],
+      ['⏳ 年龄 / 回合', st.age + ' 岁 · 第 ' + st.round + ' 回合'],
+    ];
+    var ry = y + 52;
+    rows.forEach(function (r) {
+      txt(r[0], x + 16, ry, 12.5, '#7f90c0');
+      txt(String(r[1]), x + 118, ry - 1.5, 13, '#eef3ff', true, w2 - 140);
+      ry += 34;
+    });
+    // 丹药库存
+    var pills = pillNames();
+    txt('💊 丹药', x + 16, ry + 2, 12.5, '#7f90c0');
+    if (pills.length) {
+      var px = x + 118, py = ry;
+      pills.forEach(function (n) {
+        ctx.font = '11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+        var pw = ctx.measureText(n + ' ×' + st.pills[n]).width + 14;
+        if (px + pw > x + w2 - 14) { px = x + 118; py += 26; }
+        ctx.fillStyle = 'rgba(30,44,88,0.9)'; rr(px, py, pw, 20, 10); ctx.fill();
+        txt(n + ' ×' + st.pills[n], px + 7, py + 4.5, 11.5, '#a9baff', false, pw - 10);
+        px += pw + 6;
+      });
+      ry = py + 26;
+    } else {
+      txt('空空如也，去历练碰碰运气吧', x + 118, ry, 12, '#5f6c96');
+      ry += 26;
+    }
+    ry += 10;
+    if (ry + 40 < y + h2 - 12) {
+      txt('💡 小提示：战力 = 境界基数 × 修为饱满度 × 天赋系数', x + 16, ry, 11.5, '#5f6c96', false, w2 - 32);
+    }
+    // 关闭
+    ctx.fillStyle = 'rgba(70,84,130,0.85)'; rr(x + w2 - 92, y - 14, 80, 30, 15); ctx.fill();
+    txt('关闭 ✕', x + w2 - 52, y - 6, 13, '#c6d2ff');
+    hit.push({ x: x + w2 - 92, y: y - 14, w: 80, h: 30, cb: function () { modal = null; SFX.tap(); } });
+    hit.push({ x: x, y: y, w: w2, h: h2, noHit: true });
+  }
+
   function drawModal() {
+    if (modal && modal.stats) { drawStatsModal(); return; }
     var m = modal;
     ctx.fillStyle = 'rgba(4,8,22,0.8)'; ctx.fillRect(0, 0, W, H);
     var w2 = W - 48, x = 24, y = H * 0.30, h2 = 250;
@@ -518,7 +617,7 @@
     var yTitle = 8 + ch + 8;
     ctx.fillStyle = 'rgba(6,10,26,0.55)'; rr(12, yTitle - 4, W - 24, 58, 10); ctx.fill();
     txt('🌙 天赋异禀 · 选手模拟器 🐋', W / 2, yTitle + 2, H < 720 ? 18 : 21, '#ffd27a', true);
-    txt('穿越三个世界，从婴儿修炼到证道', W / 2, yTitle + 30, 13, '#c6d2ff');
+    txt('穿越斗气大陆，从婴儿一路修炼到巅峰', W / 2, yTitle + 30, 13, '#c6d2ff');
     var y = yTitle + headerH - 10;
     D.worlds.forEach(function (w2, i) {
       button(24, y + i * (bh2 + gap2), W - 48, bh2, w2.icon + ' ' + w2.name, '穿越降生 · ' + w2.realms.length + ' 大境界', function () {
