@@ -26,6 +26,36 @@
   var flash = null;    // 全屏闪 {c, life}
   var lastTs = 0;
 
+  // ── 点击音效（WebAudio 合成，零文件；不支持的环境静默降级） ──
+  var AC = null;
+  function ac() {
+    try {
+      if (!window.AudioContext && !window.webkitAudioContext) return null;
+      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      return AC;
+    } catch (e) { return null; }
+  }
+  function beep(freq, dur, type, gain, when) {
+    var a = ac(); if (!a) return;
+    try {
+      var t0 = a.currentTime + (when || 0);
+      var o = a.createOscillator(), g = a.createGain();
+      o.type = type || 'square'; o.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.1, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g); g.connect(a.destination);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    } catch (e) { /* 静默 */ }
+  }
+  var SFX = {
+    tap: function () { beep(660, 0.05, 'square', 0.07); },                          // 通用点击
+    xiulian: function () { beep(440, 0.07, 'sine', 0.10); beep(550, 0.06, 'sine', 0.08, 0.06); }, // 修炼（双音）
+    coin: function () { beep(880, 0.07, 'square', 0.10); beep(1320, 0.09, 'square', 0.08, 0.07); }, // 资源/收获
+    brk: function () { [523, 659, 784, 1046].forEach(function (f, i) { beep(f, 0.13, 'triangle', 0.15, i * 0.08); }); }, // 突破成功
+    fail: function () { beep(220, 0.2, 'sawtooth', 0.11); beep(165, 0.26, 'sawtooth', 0.09, 0.13); }, // 突破失败
+  };
+
   function say(key) { // breeze 真声音效（离线 MP3）
     try {
       var a = new Audio('voice/' + key + '.mp3');
@@ -401,7 +431,7 @@
       st.exp = Math.floor(st.exp / 2);
       st.failStreak++;
       log('【突破】💥 ' + s.t + '！气血翻涌，修为折损过半。', 'bad');
-      say('brk_fail');
+      say('brk_fail'); SFX.fail();
       addShake(14); addFlash('rgba(255,90,90,0.35)');
       if (st.failStreak >= 2) log('【小尾巴系统】别灰心嘛～再试一次，本系统偷偷给你加了把劲（成功率↑）', 'sys');
       afterAction('', 0, true);
@@ -420,7 +450,7 @@
     st.exp = s.brk === 'big' ? Math.round(cost() * 0.25) : 0;
     var flavor = st.w.ring ? '魂环融入武魂，' : '';
     log((s.brk === 'big' ? '【晋阶】⚡⚡ 天地异象！大成功！' : '【晋阶】⚡ 水到渠成！') + flavor + '晋入【' + to + '】！', 'gold');
-    say(s.brk === 'big' ? 'brk_big' : 'brk_ok');
+    say(s.brk === 'big' ? 'brk_big' : 'brk_ok'); SFX.brk();
     addShake(s.brk === 'big' ? 16 : 10);
     addFlash(s.brk === 'big' ? 'rgba(255,215,130,0.55)' : 'rgba(159,107,255,0.4)');
     addFloat('⬆ ' + to + '！', W / 2, H * 0.4, '#ffd27a', 26);
@@ -634,11 +664,11 @@
   function bindInput() { // canvas 在 window load 后才存在，绑定必须延后（否则顶层即崩）
     canvas.addEventListener('pointerdown', function (e) {
       var p2 = toLocal(e);
-      if (wheel) { var wv = wheel; wheel = null; finishWheel(wv); return; } // 跳过转盘（先取引用再置空）
+      if (wheel) { var wv = wheel; wheel = null; SFX.tap(); finishWheel(wv); return; } // 跳过转盘（先取引用再置空）
       for (var i = hit.length - 1; i >= 0; i--) {
         var h2 = hit[i];
         if (p2.x >= h2.x && p2.x <= h2.x + h2.w && p2.y >= h2.y && p2.y <= h2.y + h2.h) {
-          if (h2.cb) h2.cb();
+          if (h2.cb) { SFX.tap(); h2.cb(); }
           return;
         }
       }
