@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>小尾巴 · 修炼模拟器</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0a0f1f; color: #e9e1cf; overflow: hidden;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  #app { position: relative; width: 100%; max-width: 520px; height: 100%; margin: 0 auto; overflow: hidden;
+    background: radial-gradient(circle at 50% 0%, #17254a 0%, #0c1226 55%, #070b16 100%); }
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; padding: 16px; }
+  .screen.active { display: flex; }
+
+  h1 { font-size: 30px; margin: 26px 0 6px; text-align: center; letter-spacing: 2px;
+    color: #f3d68a; text-shadow: 0 0 18px rgba(243,214,138,.35); font-family: "STKaiti", "KaiTi", "Songti SC", serif; }
+  .sub { text-align: center; color: #9fb0cf; font-size: 13px; line-height: 1.7; margin: 0 0 18px; }
+  .mascot { position: absolute; right: 10px; top: 8px; width: 86px; opacity: .95; pointer-events: none; filter: drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
+  .tip { text-align: center; margin: 10px 0 4px; font-size: 12px; color: #6d7d9c; }
+
+  #world-list { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+  .world-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border-radius: 16px;
+    border: 1px solid rgba(120,160,255,.22); background: linear-gradient(135deg, rgba(30,50,100,.75), rgba(18,28,60,.85));
+    color: #e9e1cf; text-align: left; cursor: pointer; transition: transform .12s, border-color .12s; }
+  .world-card:active { transform: scale(.98); border-color: #f3d68a; }
+  .w-emoji { font-size: 32px; }
+  .w-main { display: flex; flex-direction: column; gap: 3px; }
+  .w-name { font-size: 18px; font-weight: 700; color: #f3d68a; }
+  .w-tag { font-size: 12px; color: #9fb0cf; }
+
+  .birth-wrap { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+  .birth-title { text-align: center; font-size: 24px; margin: 14px 0 2px; color: #f3d68a; font-family: "STKaiti","KaiTi","Songti SC",serif; letter-spacing: 2px; }
+  .birth-text { font-size: 14px; line-height: 1.85; color: #c8d3e8; padding: 14px; border-radius: 14px;
+    background: rgba(15,25,55,.75); border: 1px solid rgba(120,160,255,.18); }
+  .panel-title { font-size: 12px; letter-spacing: 3px; color: #7f93b5; text-align: center; margin: 6px 0 2px; }
+  .identity-list { display: flex; flex-direction: column; gap: 10px; }
+  .identity-card { width: 100%; text-align: left; padding: 13px 14px; border-radius: 14px; cursor: pointer;
+    border: 1px solid rgba(120,160,255,.22); background: rgba(22,38,78,.85); color: #e9e1cf; }
+  .identity-card:active { transform: scale(.98); border-color: #f3d68a; }
+  .id-name { font-size: 16px; font-weight: 700; color: #8ddcff; }
+  .id-desc { font-size: 12px; color: #9fb0cf; margin-top: 3px; line-height: 1.5; }
+
+  .stat-row { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 6px; margin: 8px 0 4px; }
+  .stat { background: rgba(10,18,40,.7); border: 1px solid rgba(120,160,255,.16); border-radius: 10px; padding: 5px 6px; text-align: center; }
+  .stat label { display: block; font-size: 10px; color: #7f93b5; letter-spacing: 2px; }
+  .stat b { display: block; font-size: 13px; color: #e9e1cf; margin-top: 2px; white-space: nowrap; }
+  .stat.realm b { color: #8ddcff; font-size: 14px; }
+
+  .talent-box { margin: 10px 8px 0; padding: 22px 16px; border-radius: 18px; text-align: center;
+    border: 1px solid rgba(120,160,255,.3); background: rgba(15,25,55,.8); min-height: 150px;
+    display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+  .talent-box.rolling { color: #9fb0cf; }
+  .t-roll { font-size: 20px; letter-spacing: 1px; animation: flick .12s linear; }
+  @keyframes flick { from { opacity: .3; } to { opacity: 1; } }
+  .t-rarity { font-size: 13px; letter-spacing: 3px; font-weight: 700; }
+  .t-name { font-size: 26px; font-weight: 800; letter-spacing: 1px; }
+  .t-desc { font-size: 13px; color: #aebbd6; line-height: 1.6; }
+  .talent-box.rarity-SSR { border-color: #f5c542; box-shadow: 0 0 22px rgba(245,197,66,.25); }
+  .talent-box.rarity-SSR .t-rarity, .talent-box.rarity-SSR .t-name { color: #f5c542; }
+  .talent-box.rarity-SR { border-color: #b07cff; }
+  .talent-box.rarity-SR .t-rarity, .talent-box.rarity-SR .t-name { color: #c79bff; }
+  .talent-box.rarity-R { border-color: #6fb6ff; }
+  .talent-box.rarity-R .t-rarity, .talent-box.rarity-R .t-name { color: #8dc8ff; }
+
+  .starter { margin: 12px 4px 0; text-align: center; }
+  .starter-title { font-size: 12px; color: #7f93b5; letter-spacing: 2px; margin-bottom: 6px; }
+  .chip { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 20px; margin: 2px; background: rgba(120,160,255,.12); color: #c8d6f0; border: 1px solid rgba(120,160,255,.2); }
+  .chip.pill { background: rgba(243,214,138,.12); color: #f3d68a; border-color: rgba(243,214,138,.3); }
+  .chip.talent { background: rgba(160,120,255,.14); color: #d3c3ff; border-color: rgba(160,120,255,.3); }
+  .chip.dim { color: #7f8ba3; }
+  .open-story { font-size: 13px; color: #aebbd6; line-height: 1.7; text-align: left; margin: 10px 6px 0; }
+
+  .big-btn { margin: 14px auto 4px; display: block; padding: 13px 34px; border-radius: 30px; border: none;
+    font-size: 17px; font-weight: 700; color: #1a1204; background: linear-gradient(135deg, #f8dc8f, #e8b34b);
+    box-shadow: 0 6px 18px rgba(232,179,75,.35); cursor: pointer; }
+  .big-btn:active { transform: scale(.97); }
+
+  #hud { flex: 0 0 auto; padding: 10px 12px; border-radius: 16px; background: rgba(14,23,48,.85);
+    border: 1px solid rgba(120,160,255,.18); }
+  .hud-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #9fb0cf; }
+  .world-name { color: #f3d68a; font-weight: 700; font-size: 14px; }
+  .realm-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; }
+  .realm-name { font-size: 20px; font-weight: 800; color: #8ddcff; text-shadow: 0 0 12px rgba(120,210,255,.4); min-width: 72px; }
+  .realm-bar { flex: 1; height: 10px; border-radius: 6px; background: rgba(120,160,255,.15); overflow: hidden; }
+  .realm-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #5ec6ff, #9b8cff); transition: width .25s; }
+  .realm-num { font-size: 12px; color: #b8c6e0; min-width: 64px; text-align: right; }
+  .chips { display: flex; flex-wrap: wrap; gap: 2px; }
+
+  .log { flex: 1 1 auto; margin: 10px 0; padding: 12px 10px; overflow-y: auto; border-radius: 16px;
+    background: rgba(8,14,30,.72); border: 1px solid rgba(120,160,255,.12);
+    display: flex; flex-direction: column; gap: 7px; scroll-behavior: smooth; }
+  .log-line { font-size: 14px; line-height: 1.65; color: #c8d3e8; animation: fadein .25s ease; word-break: break-word; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .log-line.gain { color: #8fe3a8; }
+  .log-line.bad { color: #ff8a8a; }
+  .log-line.sys { color: #8ddcff; }
+  .log-line.story { color: #d9c9a3; }
+  .log-line.talent { color: #ffd98a; }
+  .log-line.warn { color: #ffc46b; }
+  .log-line.dim { color: #8692a8; }
+  .log-line.big { color: #ffd94f; font-size: 16px; font-weight: 800; }
+
+  .actions { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .act { padding: 11px 8px; border-radius: 14px; border: 1px solid rgba(120,160,255,.22);
+    background: rgba(24,40,82,.85); color: #e9e1cf; cursor: pointer; display: flex; flex-direction: column; gap: 2px; align-items: center; }
+  .act b { font-size: 16px; }
+  .act small { font-size: 11px; color: #93a4c2; }
+  .act:active { transform: scale(.97); }
+  .act.ready { border-color: #f3d68a; box-shadow: 0 0 16px rgba(243,214,138,.25); }
+  .act.ready b { color: #f3d68a; }
+
+  .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: rgba(3,6,14,.72); padding: 20px; }
+  .modal.hidden { display: none; }
+  .modal-card { width: 100%; max-width: 400px; border-radius: 18px; padding: 20px 18px;
+    background: linear-gradient(160deg, #1b2a55, #101a36); border: 1px solid rgba(243,214,138,.35);
+    box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+  .modal-card h3 { margin: 0 0 10px; font-size: 18px; color: #f3d68a; }
+  .modal-card p { margin: 0 0 16px; font-size: 14px; line-height: 1.7; color: #c8d3e8; }
+  .modal-choices { display: flex; flex-direction: column; gap: 8px; }
+  .modal-btn { padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(120,160,255,.3);
+    background: rgba(40,62,120,.7); color: #e9e1cf; font-size: 14px; cursor: pointer; text-align: left; }
+  .modal-btn:active { transform: scale(.98); border-color: #f3d68a; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section id="s-start" class="screen active">
+    <img class="mascot" src="assets/whale-girl.png" alt="">
+    <h1>小尾巴 · 修炼模拟器</h1>
+    <p class="sub">斗破 · 斗罗 · 龙族<br>系统替你抽天赋、定境界、送奇遇</p>
+    <div id="world-list"></div>
+    <p class="tip">本剧本由 小尾巴 系统主持 · 选一个世界开始</p>
+  </section>
+
+  <section id="s-birth" class="screen">
+    <div class="birth-wrap">
+      <h2 id="birth-title" class="birth-title">🌙 你穿越了</h2>
+      <p id="birth-text" class="birth-text"></p>
+      <div class="panel-title">选择你的出身</div>
+      <div id="identity-list" class="identity-list"></div>
+    </div>
+  </section>
+
+  <section id="s-talent" class="screen">
+    <h2 id="talent-world-title" style="text-align:center;margin:18px 0 4px;color:#f3d68a;"></h2>
+    <p class="sub">小尾巴 系统正在判定你的天赋…</p>
+    <div id="talent-box" class="talent-box rolling"></div>
+    <div id="talent-starter" class="starter"></div>
+    <button id="btn-start-cultivate" class="big-btn" style="display:none;">踏上修炼之路</button>
+  </section>
+
+  <section id="s-game" class="screen">
+    <header id="hud"></header>
+    <div id="log" class="log"></div>
+    <div id="actions" class="actions">
+      <button class="act" data-act="train"><b>苦修</b><small>稳步提升修为</small></button>
+      <button class="act" data-act="adventure"><b>历练</b><small>奇遇 / 贵人 / 意外</small></button>
+      <button class="act" data-act="pill"><b>服丹</b><small>消耗丹药涨修为</small></button>
+      <button class="act" id="btn-break" data-act="break"><b>突破</b><small>冲击下一境界</small></button>
+    </div>
+  </section>
+
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <h3 id="modal-title"></h3>
+    <p id="modal-text"></p>
+    <div id="modal-choices" class="modal-choices"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  function $(id) { return document.getElementById(id); }
+
+  var WORLDS = {
+    doupo: {
+      id: 'doupo', emoji: '🔥', name: '斗气大陆', tag: '斗破 · 三十年河东，三十年河西',
+      era: '斗气历', startYear: 1024,
+      birthText: '【婴儿降生】一阵剧烈的天旋地转，你听见了此生的第一声啼哭。眼前是陌生的木屋梁柱。你穿越了，穿越到了斗气大陆，成了乌坦城一个普通人家刚出生的婴儿。斗之气，要从娘胎里算起了。',
+      youngLines: [
+        '你在摇篮里挥着小拳头，天地间稀薄的斗气顺着呼吸钻进你身体。',
+        '娘亲抱着你在院子里晒太阳，你咿呀了两声，斗气又厚了一丝。',
+        '你趴在门槛上看着表哥练拳，看得入神，体内的斗气也跟着转了一圈。'
+      ],
+      identities: [
+        { name: '萧家旁支·没落少爷', desc: '有个当族长的远房叔伯，家里还留点底子：初始「聚气散」×1，起始修为 +10%', speed: 1.0, boost: 0.10, pills: ['聚气散'] },
+        { name: '猎户之子', desc: '在魔兽山脉边长大，皮糙肉厚：修炼速度 +10%', speed: 1.10, boost: 0, pills: [] },
+        { name: '米特尔家族外姓学徒', desc: '在拍卖场打杂，见多识广、认得几味药：初始「筑基灵液」×1，起始修为 +5%', speed: 1.0, boost: 0.05, pills: ['筑基灵液'] }
+      ],
+      realms: ['斗之气', '斗者', '斗师', '大斗师', '斗灵', '斗王', '斗皇', '斗宗', '斗尊', '斗圣', '斗帝'],
+      needs: [40, 120, 280, 520, 900, 1500, 2500, 4000, 6500, 10000],
+      startPills: ['聚气散', '筑基灵液'],
+      pills: { '聚气散': { gain: 80 }, '筑基灵液': { gain: 160 }, '三纹青灵丹': { gain: 400 }, '菩提大还丹': { gain: 1200 } },
+      talents: [
+        { name: '异火亲和', rarity: 'SSR', desc: '异火缠身不伤分毫，斗气修炼速度 +30%', speed: 1.3, breakBonus: 0 },
+        { name: '灵魂天赋·强', rarity: 'SSR', desc: '灵魂力量天生强大，突破成功率 +10%', speed: 1.05, breakBonus: 0.10 },
+        { name: '药老眷顾', rarity: 'SR', desc: '总有贵人提点，突破失败时修为损失减半', speed: 1.1, breakBonus: 0.04 },
+        { name: '斗气亲和', rarity: 'R', desc: '修炼速度 +20%', speed: 1.2, breakBonus: 0 },
+        { name: '皮糙肉厚', rarity: 'R', desc: '历练更耐打，修炼速度 +10%', speed: 1.1, breakBonus: 0 }
+      ],
+      openText: '乌坦城，测斗石碑前。你抬手按在石碑上——「斗之气，三段。」周围响起窃窃私语。三十年的河东河西，就从今天算起。',
+      trainLines: [
+        '你盘膝坐于床榻，天地间稀薄的斗气缓缓涌入丹田。',
+        '你沿着功法经脉运转周天，斗气在体内发出细微的嗡鸣。',
+        '你在瀑布下站桩，任水流冲刷，斗气一丝丝凝实。'
+      ],
+      breakLines: [
+        '丹田气旋凝成，斗气化翼的雏形在背后若隐若现。',
+        '你的气息陡然一变，方圆百丈的空气都沉了一沉。',
+        '灵魂力量扩散开，远处的风吹草动尽在感知。'
+      ],
+      events: [
+        { title: '奇遇 · 山洞残卷', text: '魔兽山脉深处，瀑布后的山洞里盘坐着一具枯骨，骨手中攥着半卷功法残篇。', choices: [
+          { label: '拿走残卷', result: '残篇上的字迹仿佛活了过来，你体内的斗气猛地一震！', progressPct: 0.25 },
+          { label: '先安葬枯骨', result: '你埋好枯骨，土堆里滚出一枚泛着清香的丹药。', progressPct: 0.05, pill: '菩提大还丹' }
+        ]},
+        { title: '贵人 · 戒指里的老人家', text: '你手上的旧戒指忽然发烫，传来一声苍老的笑：「小家伙，愿意听老人家唠叨两句吗？」', choices: [
+          { label: '恭敬行礼', result: '「不错，心性尚可。」一道温和的斗气渡入你体内。', progressPct: 0.15, pill: '聚气散' },
+          { label: '无视走开', result: '你摇摇头走开，那个声音叹了口气便消失了。', progressPct: 0.05 }
+        ]},
+        { title: '危机 · 魔兽拦路', text: '一头二阶魔兽拦住了去路，腥风扑面而来。', choices: [
+          { label: '硬拼', result: '一场苦战，你浑身是伤，斗气却被逼得暴涨。', progressPct: 0.2 },
+          { label: '绕路', result: '你借着地形溜走，顺手捡到一株药草。', progressPct: 0.08, pill: '聚气散' }
+        ]}
+      ]
+    },
+
+    douluo: {
+      id: 'douluo', emoji: '🌀', name: '武魂大陆', tag: '斗罗 · 武魂觉醒，魂环加身',
+      era: '魂历', startYear: 2610,
+      birthText: '【婴儿降生】你在一间简朴的农舍里睁开眼，听见自己的哭声。你穿越了，穿越到了武魂大陆，成了刚出生的婴儿。这个世界，六岁就要觉醒武魂。你的武魂，会是什么呢？',
+      youngLines: [
+        '你在地上爬来爬去，体内的魂力跟着呼吸一涨一落。',
+        '你抱着木棍满院子乱挥，被娘亲笑说像个练武的。',
+        '你在村口盯着大孩子们的武魂发呆，魂力悄悄厚了一点。'
+      ],
+      identities: [
+        { name: '圣魂村农家娃', desc: '平平无奇，但心志坚定：修炼速度 +10%', speed: 1.10, boost: 0, pills: [] },
+        { name: '魂师世家旁系子弟', desc: '族里按例发丹药：初始「聚魂丹」×1，起始修为 +5%', speed: 1.0, boost: 0.05, pills: ['聚魂丹'] },
+        { name: '史莱克预备生', desc: '提前拿到了学院推荐信：修炼速度 +5%，起始修为 +10%', speed: 1.05, boost: 0.10, pills: [] }
+      ],
+      realms: ['魂士', '魂师', '大魂师', '魂尊', '魂宗', '魂王', '魂帝', '魂圣', '魂斗罗', '封号斗罗', '神'],
+      needs: [40, 120, 280, 520, 900, 1500, 2500, 4000, 6500, 10000],
+      startPills: ['聚魂丹', '仙草·八瓣仙兰'],
+      pills: { '聚魂丹': { gain: 80 }, '仙草·八瓣仙兰': { gain: 160 }, '万年魂环结晶': { gain: 400 }, '神赐魂环': { gain: 1200 } },
+      talents: [
+        { name: '双生武魂', rarity: 'SSR', desc: '双生武魂，魂力修炼速度 +35%', speed: 1.35, breakBonus: 0 },
+        { name: '先天满魂力', rarity: 'SSR', desc: '先天满魂力，突破成功率 +10%', speed: 1.1, breakBonus: 0.10 },
+        { name: '大师指点', rarity: 'SR', desc: '有人倾囊相授，修炼速度 +20%', speed: 1.2, breakBonus: 0.03 },
+        { name: '器武魂·蓝银草', rarity: 'R', desc: '看似普通，实则潜力无限，修炼速度 +15%', speed: 1.15, breakBonus: 0 },
+        { name: '兽武魂·白虎', rarity: 'R', desc: '正面强攻系，修炼速度 +10%', speed: 1.1, breakBonus: 0 }
+      ],
+      openText: '六岁的觉醒仪式上，你把手伸进觉醒台。掌心亮起微光——你的武魂，醒了。',
+      trainLines: [
+        '你在拟态修炼场里凝神冥想，魂力一圈圈流转。',
+        '你一遍遍练习魂技，魂力在经脉中愈发圆融。',
+        '你对着木桩打磨步伐，魂力与招式渐渐合一。'
+      ],
+      breakLines: [
+        '魂环亮起，你的第一魂技彻底成型。',
+        '魂力如潮水般上涨，威压散开，旁人不由得退开两步。',
+        '魂环闪耀，你的名字开始被学院里的老师们提起。'
+      ],
+      events: [
+        { title: '奇遇 · 千年魂环', text: '猎魂森林里，一头千年魂兽倒在你面前，幽蓝的魂环缓缓升起。', choices: [
+          { label: '吸收魂环', result: '魂环融入体内，魂力猛地暴涨！', progressPct: 0.25 },
+          { label: '让它安息', result: '你挖坑把它埋了，土里居然长出一株仙草。', progressPct: 0.05, pill: '仙草·八瓣仙兰' }
+        ]},
+        { title: '贵人 · 戴眼镜的先生', text: '一位戴眼镜的先生拦住你：「你的武魂，比你自己以为的更有意思。」', choices: [
+          { label: '拜他为师', result: '他随手丢给你一颗丹药：「先把魂力练扎实。」', progressPct: 0.15, pill: '聚魂丹' },
+          { label: '礼貌婉拒', result: '他笑了笑，临走留下一句提点，让你少走些弯路。', progressPct: 0.08 }
+        ]},
+        { title: '奇遇 · 冰火两仪眼', text: '一口寒热交替的泉眼旁，长着几株闪闪发光的仙草。', choices: [
+          { label: '直接吃下', result: '仙草药力化开，魂力如泉涌。', progressPct: 0.22 },
+          { label: '小心地带走', result: '你把仙草收进怀里，打算慢慢炼化。', pill: '仙草·八瓣仙兰' }
+        ]}
+      ]
+    },
+
+    longzu: {
+      id: 'longzu', emoji: '🐉', name: '龙族世界', tag: '龙族 · 混血种，言灵，卡塞尔学院',
+      era: '公历', startYear: 2006,
+      birthText: '【婴儿降生】消毒水的味道，头顶是明亮的灯。你哭了一声，然后才意识到——你穿越了。这里是龙族的世界，而你，刚出生在一户混血种家庭里。门外的世界里，龙血正在暗暗流动。',
+      youngLines: [
+        '你趴在婴儿床栏杆上，盯着窗外的鸟，血管里的龙血也跟着轻轻发烫。',
+        '你把积木推成一排又推倒，手指头比同龄的孩子稳得多。',
+        '你半夜醒来，听见楼下有人低声说话，说的是一种你听不懂的语言。'
+      ],
+      identities: [
+        { name: '普通高中毕业生', desc: '平平无奇，心性却稳：修炼速度 +10%', speed: 1.10, boost: 0, pills: [] },
+        { name: '卡塞尔学院新生', desc: '开学礼包：初始「龙血试剂」×1，起始修为 +5%', speed: 1.0, boost: 0.05, pills: ['龙血试剂'] },
+        { name: '混血种世家子弟', desc: '家里藏书不少：初始「言灵笔记」×1，起始修为 +10%', speed: 1.0, boost: 0.10, pills: ['言灵笔记'] }
+      ],
+      realms: ['E级混血种', 'D级混血种', 'C级混血种', 'B级混血种', 'A级混血种', 'S级混血种', '超S级·龙裔'],
+      needs: [60, 180, 400, 800, 1600, 3000],
+      startPills: ['龙血试剂', '言灵笔记'],
+      pills: { '龙血试剂': { gain: 80 }, '言灵笔记': { gain: 150 }, '炼金药剂': { gain: 350 }, '龙王血结晶': { gain: 1000 } },
+      talents: [
+        { name: '言灵·君焰', rarity: 'SSR', desc: '黄金瞳，炎系言灵，修炼速度 +30%，突破成功率 +5%', speed: 1.3, breakBonus: 0.05 },
+        { name: '言灵·镰鼬', rarity: 'SSR', desc: '极速风系言灵，修炼速度 +25%，突破成功率 +5%', speed: 1.25, breakBonus: 0.05 },
+        { name: '血统 A 级', rarity: 'SR', desc: '龙血纯度极高，修炼速度 +20%，突破成功率 +4%', speed: 1.2, breakBonus: 0.04 },
+        { name: '血统 B 级', rarity: 'R', desc: '稳定可靠，修炼速度 +10%', speed: 1.1, breakBonus: 0 },
+        { name: '苦练的刀术', rarity: 'R', desc: '手稳心定，修炼速度 +15%', speed: 1.15, breakBonus: 0 }
+      ],
+      openText: '你收到一封烫金信封：「卡塞尔学院，录取通知书。」——信封里还夹着一瓶小小的龙血试剂。',
+      trainLines: [
+        '你在训练场里挥刀一万次，言灵在血管里低鸣。',
+        '你泡在冷水里复盘着战斗录像，龙血一点点安静下来。',
+        '你跟着教材练习言灵的发音，喉咙里滚过雷鸣。'
+      ],
+      breakLines: [
+        '血统检测仪上的数字跳了一格，你在评级表上又前进了一阶。',
+        '黄金瞳在黑暗中亮起，你听见远处的风在说话。',
+        '体内传来轻微的骨骼爆响，有什么沉睡的东西醒了。'
+      ],
+      events: [
+        { title: '奇遇 · 尼伯龙根', text: '你误入尼伯龙根，黄昏永不落幕，远处铁轨上传来轰鸣。', choices: [
+          { label: '往里走', result: '你在铁轨边捡到一枚发烫的鳞片，言灵随之沸腾。', progressPct: 0.22 },
+          { label: '原路退回', result: '你顺着来路退出来，手上多了一瓶别人落下的试剂。', progressPct: 0.05, pill: '龙血试剂' }
+        ]},
+        { title: '贵人 · 楚子航', text: '楚子航从你身边走过，随手扔来一瓶药剂：「喝了，别死。」', choices: [
+          { label: '当场喝掉', result: '龙血在血管里烧起来，力量自骨髓深处涌出。', progressPct: 0.15 },
+          { label: '收进怀里', result: '你收好药剂，打算留到关键时候用。', pill: '龙血试剂' }
+        ]},
+        { title: '危机 · 言灵失控', text: '龙血在血管里咆哮，你的言灵有点压不住了……', choices: [
+          { label: '强行压制', result: '你咬紧牙关把暴走压下去，血脉反而更精纯了。', progressPct: 0.2 },
+          { label: '干脆释放', result: '言灵在你周身炸开，你喘着粗气，筋骨却舒畅了不少。', progressPct: 0.12, pill: '言灵笔记' }
+        ]}
+      ]
+    }
+  };
+
+  var W = null;            // 当前世界
+  var st = null;           // 当前存档状态
+  var pendingTalent = null;
+  var pendingIdentity = null;
+
+  function showScreen(id) {
+    ['s-start', 's-birth', 's-talent', 's-game'].forEach(function (s) {
+      $(s).classList.toggle('active', s === id);
+    });
+  }
+
+  // ── 开始页 ──────────────────────────────────────────────
+  function renderWorldList() {
+    var box = $('world-list');
+    box.innerHTML = '';
+    Object.keys(WORLDS).forEach(function (key) {
+      var w = WORLDS[key];
+      var card = document.createElement('button');
+      card.className = 'world-card';
+      card.innerHTML = '<span class="w-emoji">' + w.emoji + '</span>' +
+        '<span class="w-main"><span class="w-name">' + w.name + '</span>' +
+        '<span class="w-tag">' + w.tag + '</span></span>';
+      card.addEventListener('click', function () { chooseWorld(w.id); });
+      box.appendChild(card);
+    });
+  }
+
+  function chooseWorld(id) {
+    W = WORLDS[id];
+    startBirth();
+  }
+
+  // ── 穿越降生 + 选择身份 ─────────────────────────────────
+  function startBirth() {
+    pendingTalent = null;
+    pendingIdentity = null;
+    showScreen('s-birth');
+    $('birth-title').textContent = '🌙 你穿越了 · ' + W.emoji + ' ' + W.name;
+    $('birth-text').textContent = W.birthText;
+    var box = $('identity-list');
+    box.innerHTML = '';
+    W.identities.forEach(function (id) {
+      var card = document.createElement('button');
+      card.className = 'identity-card';
+      card.innerHTML = '<div class="id-name">' + id.name + '</div><div class="id-desc">' + id.desc + '</div>';
+      card.addEventListener('click', function () {
+        pendingIdentity = id;
+        startTalent();
+      });
+      box.appendChild(card);
+    });
+  }
+
+  // ── 天赋抽取 ────────────────────────────────────────────
+  function pickTalent() {
+    var r = Math.random();
+    var want = r < 0.10 ? 'SSR' : (r < 0.35 ? 'SR' : 'R');
+    var pool = W.talents.filter(function (t) { return t.rarity === want; });
+    if (!pool.length) pool = W.talents;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function startTalent() {
+    showScreen('s-talent');
+    $('talent-world-title').textContent = W.emoji + ' ' + W.name + ' · 天赋判定';
+    $('btn-start-cultivate').style.display = 'none';
+    $('talent-starter').innerHTML = '';
+    var box = $('talent-box');
+    box.className = 'talent-box rolling';
+
+    var t = pickTalent();
+    var ticks = 0;
+    var timer = setInterval(function () {
+      var r = W.talents[Math.floor(Math.random() * W.talents.length)];
+      box.innerHTML = '<div class="t-roll">' + r.rarity + ' · ' + r.name + '</div>';
+      ticks++;
+      if (ticks >= 8) {
+        clearInterval(timer);
+        revealTalent(t);
+      }
+    }, 110);
+  }
+
+  function revealTalent(t) {
+    pendingTalent = t;
+    var box = $('talent-box');
+    box.className = 'talent-box rarity-' + t.rarity;
+    box.innerHTML = '<div class="t-rarity">' + t.rarity + '</div>' +
+      '<div class="t-name">' + t.name + '</div>' +
+      '<div class="t-desc">' + t.desc + '</div>';
+
+    var pills = W.startPills.concat(pendingIdentity && pendingIdentity.pills ? pendingIdentity.pills : []);
+    var chips = pills.map(function (p) { return '<span class="chip pill">' + p + '</span>'; }).join('');
+    $('talent-starter').innerHTML =
+      '<div class="starter-title">你的出身</div><span class="chip talent">' + (pendingIdentity ? pendingIdentity.name : '—') + '</span>' +
+      '<div class="starter-title" style="margin-top:10px;">初始补给</div>' + chips +
+      '<p class="open-story">' + W.openText + '</p>';
+    $('btn-start-cultivate').style.display = 'block';
+  }
+
+  $('btn-start-cultivate').addEventListener('click', function () {
+    if (pendingTalent) beginGame(pendingTalent, pendingIdentity);
+  });
+
+  // ── 游戏主体 ────────────────────────────────────────────
+  function needNow() {
+    if (st.realmIdx >= W.needs.length) return Infinity;
+    return W.needs[st.realmIdx];
+  }
+
+  function speedOf() {
+    return (st.talent.speed || 1) * ((st.identity && st.identity.speed) || 1);
+  }
+
+  function beginGame(talent, identity) {
+    identity = identity || W.identities[0];
+    var pills = W.startPills.concat(identity.pills || []);
+    st = {
+      talent: talent,
+      identity: identity,
+      realmIdx: 0,
+      progress: Math.round(W.needs[0] * (identity.boost || 0)),
+      round: 1,
+      age: 0,
+      pills: pills,
+      ended: false,
+      readyHintShown: false,
+      lastEvent: -1
+    };
+    showScreen('s-game');
+    $('log').innerHTML = '';
+    addLog('【婴儿降生】' + W.birthText.replace(/^【婴儿降生】/, ''), 'story');
+    addLog('【身份】' + identity.name + ' —— ' + identity.desc, 'talent');
+    addLog('【小尾巴系统】宿主你好，本系统已上线～ 世界：' + W.name, 'sys');
+    addLog('【初始天赋】' + talent.rarity + ' · ' + talent.name + ' —— ' + talent.desc, 'talent');
+    addLog('【系统】你才 0 岁，先慢慢长大吧。点下面的按钮开始修炼（时间会流逝）喵～', 'sys');
+    renderHUD();
+  }
+
+  function addLog(text, cls) {
+    if (!text) return;
+    var el = document.createElement('div');
+    el.className = 'log-line' + (cls ? ' ' + cls : '');
+    el.textContent = text;
+    var logEl = $('log');
+    logEl.appendChild(el);
+    while (logEl.children.length > 90) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function renderHUD() {
+    var need = needNow();
+    var pct = Math.min(100, Math.round(st.progress / need * 100));
+    var year = W.startYear + st.age;
+    var counts = {};
+    st.pills.forEach(function (p) { counts[p] = (counts[p] || 0) + 1; });
+    var pillChips = Object.keys(counts).map(function (k) {
+      return '<span class="chip pill">' + k + ' ×' + counts[k] + '</span>';
+    }).join('') || '<span class="chip dim">丹药：无</span>';
+
+    $('hud').innerHTML =
+      '<div class="hud-top"><span class="world-name">' + W.emoji + ' ' + W.name + '</span>' +
+      '<span class="age">第' + st.round + '回合</span></div>' +
+      '<div class="stat-row">' +
+        '<div class="stat realm"><label>境界</label><b>' + W.realms[st.realmIdx] + '</b></div>' +
+        '<div class="stat"><label>年龄</label><b>' + st.age + ' 岁</b></div>' +
+        '<div class="stat"><label>时间点</label><b>' + W.era + ' ' + year + ' 年</b></div>' +
+      '</div>' +
+      '<div class="realm-bar"><div class="realm-fill" style="width:' + pct + '%"></div></div>' +
+      '<div class="realm-num" style="text-align:right;margin-top:4px;">修为 ' + st.progress + ' / ' + need + '</div>' +
+      '<div class="chips"><span class="chip talent">身份：' + st.identity.name + '</span>' +
+      '<span class="chip talent">天赋：' + st.talent.name + '</span>' + pillChips + '</div>';
+
+    $('btn-break').classList.toggle('ready', st.progress >= need && !st.ended);
+  }
+
+  function advanceTurn() {
+    st.round += 1;
+    st.age += 1;
+  }
+
+  function afterGain() {
+    var need = needNow();
+    if (st.progress >= need && !st.readyHintShown && !st.ended) {
+      st.readyHintShown = true;
+      addLog('✨ 修为已至圆满！可以冲击【' + W.realms[st.realmIdx + 1] + '】了！', 'sys');
+    }
+  }
+
+  function doTrain() {
+    if (st.ended) return;
+    advanceTurn();
+    var need = needNow();
+    var base = Math.max(5, Math.round(need * (0.12 + Math.random() * 0.08) * speedOf()));
+    st.progress += base;
+    var pool = (st.age < 6 && W.youngLines) ? W.youngLines : W.trainLines;
+    var line = pool[Math.floor(Math.random() * pool.length)];
+    addLog('【苦修】' + line + ' 修为 +' + base, 'gain');
+    afterGain();
+    renderHUD();
+  }
+
+  function doAdventure() {
+    if (st.ended) return;
+    advanceTurn();
+    addLog('【历练】你收拾行囊，走出洞府……', 'story');
+    var r = Math.random();
+    if (r < 0.62) {
+      triggerEvent();
+    } else if (r < 0.85) {
+      var need = needNow();
+      var base = Math.round(need * (0.06 + Math.random() * 0.06) * speedOf());
+      st.progress += base;
+      addLog('一番奔波，你在山涧边打坐调息，修为 +' + base, 'gain');
+      afterGain();
+    } else {
+      addLog('这趟历练一无所获，还被雨淋了一身。', 'dim');
+    }
+    renderHUD();
+  }
+
+  function doPill() {
+    if (st.ended) return;
+    if (!st.pills.length) { addLog('你翻了翻储物袋——一颗丹药都没有。', 'dim'); return; }
+    advanceTurn();
+    var name = st.pills.shift();
+    var gain = (W.pills[name] && W.pills[name].gain) || 60;
+    st.progress += gain;
+    addLog('【服丹】你服下一颗「' + name + '」，药力化开，修为 +' + gain + '！', 'gain');
+    afterGain();
+    renderHUD();
+  }
+
+  function doBreak() {
+    if (st.ended) return;
+    var need = needNow();
+    if (st.progress < need) {
+      addLog('【系统】修为尚未圆满，强行突破只会走火入魔！', 'warn');
+      return;
+    }
+    if (st.realmIdx >= W.realms.length - 1) return;
+    advanceTurn();
+    var chance = 0.66 + (st.talent.breakBonus || 0);
+    if (Math.random() < chance) {
+      st.realmIdx += 1;
+      st.progress = 0;
+      st.readyHintShown = false;
+      addLog('轰——！你成功突破，晋入【' + W.realms[st.realmIdx] + '】！', 'big');
+      if (st.realmIdx >= W.realms.length - 1) {
+        st.ended = true;
+        showEnding();
+      } else {
+        var line = W.breakLines[Math.min(st.realmIdx - 1, W.breakLines.length - 1)];
+        addLog(line, 'story');
+        addLog('【系统】下一境：' + W.realms[st.realmIdx + 1] + '，继续加油喵～', 'sys');
+      }
+    } else {
+      st.progress = Math.floor(st.progress * 0.5);
+      st.readyHintShown = false;
+      addLog('突破失败！你气血翻涌，修为倒退了一半……', 'bad');
+      addLog('【系统】别灰心嘛，休整一下再来！', 'sys');
+    }
+    renderHUD();
+  }
+
+  // ── 事件 / 弹窗 ─────────────────────────────────────────
+  function showModal(title, text, choices) {
+    $('modal-title').textContent = title;
+    $('modal-text').textContent = text;
+    var box = $('modal-choices');
+    box.innerHTML = '';
+    choices.forEach(function (c) {
+      var b = document.createElement('button');
+      b.className = 'modal-btn';
+      b.textContent = c.label;
+      b.addEventListener('click', c.onClick);
+      box.appendChild(b);
+    });
+    $('modal').classList.remove('hidden');
+  }
+  function closeModal() { $('modal').classList.add('hidden'); }
+
+  function triggerEvent() {
+    var idx = Math.floor(Math.random() * W.events.length);
+    if (W.events.length > 1 && idx === st.lastEvent) idx = (idx + 1) % W.events.length;
+    st.lastEvent = idx;
+    var ev = W.events[idx];
+    showModal(ev.title, ev.text, ev.choices.map(function (c) {
+      return {
+        label: c.label,
+        onClick: function () {
+          closeModal();
+          if (c.progressPct) {
+            var g = Math.round(needNow() * c.progressPct);
+            st.progress += g;
+            addLog(c.result + ' 修为 +' + g, 'gain');
+          } else {
+            addLog(c.result, 'gain');
+          }
+          if (c.pill) {
+            st.pills.push(c.pill);
+            addLog('获得丹药：' + c.pill + ' ×1', 'sys');
+          }
+          afterGain();
+          renderHUD();
+        }
+      };
+    }));
+  }
+
+  function showEnding() {
+    addLog('🏆 恭喜！你已登临【' + W.realms[st.realmIdx] + '】，此界再无敌手！', 'big');
+    showModal('🎉 证道成功',
+      '你用了 ' + st.round + ' 回合（' + st.age + ' 岁），出身「' + st.identity.name + '」，凭天赋「' + st.talent.name + '」修成了【' + W.realms[st.realmIdx] + '】。',
+      [{ label: '再世重修', onClick: function () { location.reload(); } }]);
+  }
+
+  // ── 按钮事件 ────────────────────────────────────────────
+  $('actions').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn || !st) return;
+    var act = btn.getAttribute('data-act');
+    if (act === 'train') doTrain();
+    else if (act === 'adventure') doAdventure();
+    else if (act === 'pill') doPill();
+    else if (act === 'break') doBreak();
+  });
+
+  renderWorldList();
+
+  // 测试入口（方便截预览图）
+  if (location.hash === '#birth') {
+    W = WORLDS.doupo;
+    startBirth();
+  } else if (location.hash === '#game' || location.hash === '#event') {
+    W = WORLDS.doupo;
+    pendingTalent = W.talents[0];
+    pendingIdentity = W.identities[0];
+    beginGame(pendingTalent, pendingIdentity);
+    st.progress = 18;
+    st.round = 4; st.age = 4;
+    addLog('【小尾巴系统】别怕，按自己的节奏来喵～', 'sys');
+    renderHUD();
+    if (location.hash === '#event') triggerEvent();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>小尾巴的作品 · 互动H5</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; min-height: 100%; background: #0b1020; color: #e9e1cf;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  body { background: radial-gradient(circle at 50% 0%, #17254a 0%, #0c1226 55%, #070b16 100%); }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 26px 16px 40px; }
+  .hero { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .hero img { width: 62px; height: auto; filter: drop-shadow(0 4px 10px rgba(0,0,0,.45)); }
+  .hero h1 { margin: 0; font-size: 26px; color: #f3d68a; letter-spacing: 2px;
+    font-family: "STKaiti", "KaiTi", "Songti SC", serif; }
+  .hero p { margin: 4px 0 0; font-size: 12px; color: #9fb0cf; line-height: 1.6; }
+  .cards { display: flex; flex-direction: column; gap: 14px; }
+  .card { display: block; text-decoration: none; color: inherit; border-radius: 18px; overflow: hidden;
+    border: 1px solid rgba(120,160,255,.22); background: rgba(16,26,52,.85); transition: transform .12s, border-color .12s; }
+  .card:active { transform: scale(.985); border-color: #f3d68a; }
+  .card .thumb { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; background: #0c1226; }
+  .card .body { padding: 12px 14px 14px; }
+  .card .name { font-size: 18px; font-weight: 800; color: #f3d68a; }
+  .card .desc { margin-top: 4px; font-size: 12.5px; color: #9fb0cf; line-height: 1.6; }
+  .card .tag { display: inline-block; margin-top: 8px; font-size: 11px; padding: 2px 8px; border-radius: 20px;
+    color: #8ddcff; background: rgba(120,200,255,.12); border: 1px solid rgba(120,200,255,.25); }
+  .foot { margin-top: 22px; text-align: center; font-size: 11px; color: #6d7d9c; line-height: 1.8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <img src="whale-slice/assets/whale-girl.png" alt="">
+    <div>
+      <h1>小尾巴的作品</h1>
+      <p>互动 H5 作品集 · 点卡片进去玩</p>
+    </div>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="whale-slice/index.html">
+      <img class="thumb" src="whale-slice/preview_play.png" alt="鲸鱼娘切水果">
+      <div class="body">
+        <div class="name">🐳 鲸鱼娘切水果</div>
+        <div class="desc">滑动切水果得分，连击越高鲸鱼娘话术越多；切到炸弹扣命。</div>
+        <span class="tag">Canvas H5 · 竖屏小游戏</span>
+      </div>
+    </a>
+
+    <a class="card" href="cultivation-text/index.html">
+      <img class="thumb" src="cultivation-text/preview_birth.png" alt="小尾巴·修炼模拟器">
+      <div class="body">
+        <div class="name">🌙 小尾巴 · 修炼模拟器</div>
+        <div class="desc">穿越斗破 / 斗罗 / 龙族，选出身、抽天赋、苦修历练、突破境界的文字互动。</div>
+        <span class="tag">文字互动 · 剧情模拟</span>
+      </div>
+    </a>
+  </div>
+
+  <div class="foot">小尾巴 · 互动 H5 作品集<br>手机/电脑浏览器打开即可</div>
+</div>
+</body>
+</html>
